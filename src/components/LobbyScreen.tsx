@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 import { useState, useCallback } from 'react';
 import type { GameConfig, ApiProvider } from '../types';
 // @ts-ignore
@@ -102,9 +103,12 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
       <div className="lobby-container">
         <div className="lobby-header">
           <button className="btn btn-ghost" onClick={onBack}>&larr; 戻る</button>
-          <h2>ロビー</h2>
+          <h2>村の設定</h2>
         </div>
 
+        <div className="villagers" aria-hidden="true">
+          {['ai_1','ai_2','ai_7','ai_10','ai_5','ai_8','ai_13'].map(id => <Portrait key={id} id={id} className="villager" />)}
+        </div>
         <div className="lobby-section">
           <label className="lobby-label">プレイヤー名</label>
           <input

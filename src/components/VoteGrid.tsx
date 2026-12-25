@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 interface VoteTarget {
   id: string;
   name: string;
@@ -26,9 +27,7 @@ export function VoteGrid({ targets, selectedId, onSelect, onConfirm, disabled }:
             onClick={() => onSelect(t.id)}
             disabled={disabled}
           >
-            <div className="vote-avatar" style={{ background: t.avatarBg, color: t.avatarColor }}>
-              {t.initial}
-            </div>
+            <Portrait className="vote-avatar" id={t.id} />
             <span className="vote-name">{t.name}</span>
           </button>
         ))}

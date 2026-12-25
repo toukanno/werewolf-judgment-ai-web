@@ -1,5 +1,4 @@
 /* ===== 人狼ジャッジメントAI - React Theme ===== */
-@import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;900&display=swap');
 
 :root {
   --bg: #0a0008;
@@ -720,4 +719,117 @@ select.input-field {
   .chat-bubble { font-size: 12px; }
   .action-area { padding: 10px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); }
   .result-title { font-size: 22px; }
+}
+
+/* Moonlit village */
+:root {
+  --bg:#0a101d; --surface:#141d2d; --surface2:#233047; --surface3:#33425a;
+  --text:#fff5df; --text2:#ccd4df; --muted:#b5bed1; --border:#495064;
+  --border-light:#bf9b60; --gold:#edca85; --gold-light:#ffe5aa; --gold-dark:#a68955;
+  --accent:#ae3750; --accent2:#ff96a4; --blue:#9dcaff;
+  --serif:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;
+}
+body {background:var(--bg) url(/moon.jpg) center 38%/cover fixed}
+.app {background:#060e1bc9;min-height:100%;height:auto}
+.screen-title {background:linear-gradient(transparent 39%,#05091670 61%,#060b160d),url(/moon.jpg) center top/cover;justify-content:flex-end}
+.title-container {width:100%;padding:0 32px max(5dvh,env(safe-area-inset-bottom));text-shadow:0 2px 8px #000,0 0 20px #000}
+.title-frame {border:0;background:none;padding:0;margin:0 0 4dvh;font-family:var(--serif)}
+.title-frame::before {display:none}
+.title-logo,.title-sub {color:var(--gold-light);letter-spacing:.42em;padding-left:.42em;font-weight:bold}
+.title-logo {font: bold 12px Georgia,serif;letter-spacing:.5em;margin:0}
+.title-text {font-size:clamp(52px,10dvh,88px);line-height:1.3;letter-spacing:.08em}
+.title-ai {font:normal .75em Georgia;color:var(--gold-light)}
+.title-sub {display:flex;align-items:center;gap:12px;justify-content:center;margin:0}
+.title-sub::before,.title-sub::after {content:"";width:45px;height:1px;background:var(--gold)}
+.title-actions {margin:0 auto 2dvh;max-width:320px;gap:6px}
+.title-footer {color:#ddd6c8}
+.btn-primary,.btn-advance,.btn-send {background:linear-gradient(#a33147,#71152c 70%,#551426);border:1px solid #efc789;box-shadow:inset 0 0 0 3px #551324,inset 0 0 0 4px #dbac704f,0 3px 8px #03050a70;color:#fff5de;border-radius:5px}
+.btn-large,.btn-advance,.title-actions .btn,.lobby-header,.reveal-header,.co-menu h3 {font-family:var(--serif);letter-spacing:.12em}
+.btn-large {font-size:18px}
+.title-actions .btn-primary::before,.title-actions .btn-primary::after {content:"✦";font-size:12px;color:var(--gold);margin:0 12px}
+.title-actions .btn-ghost {color:var(--text);text-shadow:0 1px 4px black}
+@media(min-aspect-ratio:4/5) {
+  .screen-title {background:linear-gradient(90deg,transparent 27%,#090f1c 66%),url(/moon.jpg) left 18%/65% auto no-repeat;justify-content:center;align-items:flex-end;padding-right:8vw}
+  .title-container {width:45%;padding:28px 12px}
+}
+.lobby-container,.result-container,.guide-page {width:100%;background:#101827f5;border:1px solid var(--gold-dark);outline:1px solid #dec28866;outline-offset:-5px;padding:22px;border-radius:6px;box-shadow:var(--shadow)}
+.lobby-header {border-bottom:1px solid #b3915e66;padding-bottom:8px}
+.lobby-header .btn {padding:8px}
+.lobby-header h2 {flex:1;text-align:center;padding-right:70px}
+.villagers {display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.portrait {display:block;aspect-ratio:1;flex:none;background-image:url(/faces.jpg);background-size:400% 500%;border:1px solid #dfbd7f;border-radius:6px;box-shadow:0 2px 5px #0006}
+.villager {width:100%}
+.preset-btn {padding:10px 3px;font-size:13px}
+.preset-btn.active,.btn-co {background:linear-gradient(#fce5b4,#cda264);color:#321a12;border:1px solid #e4bc73}
+.input-field,.chat-input {font-size:16px;background:#090e19;color:#fff}
+.input-field::placeholder,.chat-input::placeholder {color:#a5aebf}
+.range-slider {accent-color:var(--gold)}
+.screen-game {max-width:780px;margin:auto;box-shadow:var(--shadow);background:linear-gradient(#17203050,#131928c7),url(/moon.jpg) center 35%/cover;overflow:hidden}
+.screen-game.night {background:linear-gradient(#070920a1,#080b22dd),url(/moon.jpg) center top/cover}
+.game-header,.action-area,.player-bar,.log-filter {flex:none;background:#0d1524f5}
+.game-header {padding:calc(6px + env(safe-area-inset-top)) 10px 6px;border-bottom:1px solid var(--gold-dark)}
+.day-badge {padding:0;background:none;color:var(--gold-light);font:700 16px var(--serif)}
+.header-left,.header-right {gap:5px}
+.alive-count {font-size:12px;color:var(--text2)}
+.role-badge {background:#222a3b;border:1px solid #93754a;padding:8px;cursor:pointer;border-radius:4px}
+.player-bar {gap:5px;padding:9px 8px;scrollbar-width:thin}
+.player-mini {cursor:pointer;border:0;background:none;min-width:42px;flex:1;gap:5px}
+.mini-avatar {width:40px;height:40px}
+.mini-name {font-size:10px;line-height:14px}
+.player-mini[aria-pressed=true] .portrait {box-shadow:0 0 0 3px #ff8d88}
+.player-mini.dead {filter:grayscale(1);opacity:.65}
+.log-filter {padding:6px 12px;display:flex;align-items:center;justify-content:space-between;color:var(--gold);font-size:13px}
+.log-filter button {background:none;color:white;border:none;cursor:pointer;padding:8px}
+.chat-area {min-height:0;gap:14px;overscroll-behavior:contain}
+.chat-row {max-width:94%;gap:9px;flex:none}
+.chat-right {flex-direction:row}
+.chat-right .chat-name {align-self:flex-end}
+.chat-avatar {width:48px;height:48px}
+.chat-name {color:white;text-shadow:0 1px 3px black,0 0 6px #000;font-size:12px;font-weight:700}
+.chat-content {min-width:0;gap:4px}
+.chat-bubble {position:relative;font-size:14px;overflow-wrap:anywhere;border:0;padding:9px 13px;box-shadow:0 2px 6px #0005;border-radius:10px}
+.bubble-ai {background:#fff6e5;color:#241e20}
+.bubble-human {background:#bfe5de;color:#112b33}
+.chat-bubble::before {content:"";position:absolute;top:6px;width:9px;height:10px;background:inherit;clip-path:polygon(0 0,100% 10%,100% 100%);left:-7px}
+.bubble-human::before {left:auto;right:-7px;transform:scaleX(-1)}
+.system-text {background:#101726ed;border:1px solid #c9ac72;border-radius:4px;color:#ffdf9d}
+.action-area {padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--gold-dark);overflow:auto;max-height:55dvh}
+.chat-input {min-width:0}
+.action-buttons .btn {min-height:44px}
+.btn-co {flex:0 0 33%;padding:8px}
+.vote-grid,.target-grid {grid-template-columns:repeat(auto-fit,minmax(72px,1fr));max-height:26dvh;overflow:auto}
+.vote-btn,.target-btn {padding:6px;min-width:0}
+.vote-avatar,.target-avatar,.result-avatar {width:40px;height:40px}
+.vote-name,.target-name {font-size:12px}
+.co-menu,.role-reveal-card {margin:auto;background:linear-gradient(#26354c,#0c1422);border:1px solid var(--gold);color:var(--text);box-shadow:var(--shadow);border-radius:6px;max-height:90dvh;overflow:auto}
+.co-menu form {padding:24px;display:grid;gap:10px;text-align:center}
+.co-menu h3 {font-size:16px;margin-bottom:8px}
+.co-menu::backdrop,.role-overlay {background:#020612b8;backdrop-filter:blur(4px)}
+.reveal-header {background:#111825;border-bottom-color:var(--gold-dark)}
+.reveal-header h2 {color:var(--gold-light)}
+.reveal-body .role-description {font-size:14px}
+@media(max-width:520px){
+  .screen-lobby,.screen-result {padding:10px}
+  .lobby-container,.result-container {padding:16px;gap:13px}
+  .game-header .dead-badge {font-size:10px;padding:2px}
+}
+@media(max-height:540px){
+  .player-bar {padding:4px}
+  .mini-avatar {width:30px;height:30px}
+  .action-area {padding:5px 8px}
+  .game-header {padding:3px 8px}
+  .vote-grid,.target-grid {max-height:23dvh}
+}
+.role-portrait {width:96px;margin:0 auto 16px;border-radius:50%;outline:1px solid var(--gold);outline-offset:4px}
+.game-header .day-badge {border:none}
+.btn-primary:hover,.btn-advance:hover,.btn-send:hover {background:linear-gradient(#be4556,#81192e)}
+.screen-lobby {justify-content:safe center}
+.player-mini.dead .mini-name {font-size:10px}
+@media(max-width:360px){
+  .game-header {padding-inline:5px}
+  .role-badge {max-width:88px;padding:6px 3px}
+  .header-right {gap:2px}
+  .preset-buttons {gap:4px}
+  .preset-btn {font-size:12px}
+  .api-key-row input {min-width:0}
 }

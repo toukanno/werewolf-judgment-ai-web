@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 // @ts-ignore
 import { ROLES } from '../data/roles.js';
 
@@ -42,9 +43,7 @@ export function NightAction({ role, targets, selectedId, onSelect, onConfirm }: 
             className={`target-btn ${selectedId === t.id ? 'selected' : ''}`}
             onClick={() => onSelect(t.id)}
           >
-            <div className="target-avatar" style={{ background: t.avatarBg, color: t.avatarColor }}>
-              {t.initial}
-            </div>
+            <Portrait className="target-avatar" id={t.id} />
             <span className="target-name">{t.name}</span>
           </button>
         ))}

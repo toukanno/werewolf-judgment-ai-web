@@ -25,3 +25,12 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 );
+
+if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+  Object.assign(window, {
+    render_game_to_text: () => JSON.stringify({
+      screen: document.querySelector('.screen')?.className,
+      text: document.querySelector<HTMLElement>('.screen')?.innerText,
+    }),
+  });
+}

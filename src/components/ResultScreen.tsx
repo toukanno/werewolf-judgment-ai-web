@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 // @ts-ignore
 import { ROLES, TEAM_INFO } from '../data/roles.js';
 
@@ -49,9 +50,7 @@ export function ResultScreen({ game, onRestart, onBackToTitle }: Props) {
               const teamInfo = TEAM_INFO[role?.team];
               return (
                 <div key={p.id} className={`result-card ${!p.isAlive ? 'dead' : ''}`}>
-                  <div className="result-avatar" style={{ background: p.avatarBg, color: p.avatarColor }}>
-                    {p.initial}
-                  </div>
+                  <Portrait className="result-avatar" id={p.id} />
                   <div className="result-info">
                     <span className="result-name">{p.name}{p.isHuman ? ' (あなた)' : ''}</span>
                     <span className="result-role" style={{ color: role?.color }}>

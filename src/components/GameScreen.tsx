@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ChatMessage, GamePhase } from '../types';
 import { useAI } from '../hooks/useAI';
@@ -17,6 +18,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const { state, addMessage, addSystemMessage, setPhase, setDay, setAiSpeaking, setSpeakerIndex, setGameOver, showRoleReveal, showDeathEffect } = game;
   const { gameState, gameLogic } = state;
 
+  const [filter, setFilter] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [humanSpoken, setHumanSpoken] = useState(false);
   const [voteTarget, setVoteTarget] = useState<string | null>(null);
@@ -24,6 +26,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const [aiStatementsStarted, setAiStatementsStarted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
+  const coDialog = useRef<HTMLDialogElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const aiRef = useRef<any>(null);
@@ -40,8 +43,10 @@ export function GameScreen({ game, onGameEnd }: Props) {
 
   // Auto-scroll on new messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [state.messages]);
+    if (!filter) messagesEndRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [state.messages, filter]);
+
+  useEffect(() => { setFilter(null); }, [state.phase]);
 
   // Start AI statements when day phase begins
   useEffect(() => {
@@ -105,6 +110,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       initial: h.initial,
       type: 'statement',
     };
+    setFilter(null);
     addMessage(msg);
     const text = inputText.trim();
     setInputText('');
@@ -139,6 +145,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       initial: h.initial,
       type: 'statement',
     };
+    setFilter(null);
     addMessage(msg);
     setHumanSpoken(true);
     await aiRef.current.getAiReactions(coText);
@@ -341,33 +348,40 @@ export function GameScreen({ game, onGameEnd }: Props) {
             {state.phase === 'day' ? '☀ 昼' : state.phase === 'vote' ? '🗳 投票' : '🌙 夜'}
           </span>
         </div>
+        <span className="alive-count">生存 {alive.length} / {gameState.players.length}</span>
         <div className="header-right">
           {!humanAlive && <span className="dead-badge">💀 観戦中</span>}
-          <span className="role-badge" style={{ color: humanRole?.color }}>
+          <button onClick={() => showRoleReveal(true)} className="role-badge" style={{ color: humanRole?.color }}>
             {humanRole?.icon} {humanRole?.name}
-          </span>
+          </button>
         </div>
       </div>
 
       {/* Player List */}
       <div className="player-bar">
         {gameState.players.map((p: any) => (
-          <div
+          <button type="button"
+            aria-pressed={filter === p.id}
+            aria-label={p.name + 'の発言'}
+            onClick={() => setFilter(filter === p.id ? null : p.id)}
             key={p.id}
             className={`player-mini ${!p.isAlive ? 'dead' : ''} ${p.isHuman ? 'is-human' : ''}`}
             title={p.name}
           >
-            <div className="mini-avatar" style={{ background: p.avatarBg, color: p.avatarColor }}>
-              {p.isAlive ? p.initial : '💀'}
-            </div>
-            <span className="mini-name">{p.name}</span>
-          </div>
+            <Portrait className="mini-avatar" id={p.id} />
+            <span className="mini-name">{p.isAlive ? (p.isHuman ? "あなた" : p.name) : "死亡"}</span>
+          </button>
         ))}
       </div>
 
-      {/* Chat Area */}
+      {filter && <div className="log-filter">
+        <strong>{gameState.getPlayerById(filter)?.name} の発言</strong>
+        <button onClick={() => setFilter(null)}>全員に戻る ×</button>
+      </div>}
       <div className="chat-area" ref={chatContainerRef}>
-        {state.messages.map((msg: ChatMessage) => (
+        {filter && !state.messages.some((m: ChatMessage) => m.sender === filter) &&
+          <div className="chat-system"><span className="system-text">まだ発言がありません</span></div>}
+        {state.messages.filter((m: ChatMessage) => !filter || m.sender === filter).map((msg: ChatMessage) => (
           <ChatMessageBubble key={msg.id} {...msg} />
         ))}
         <div ref={messagesEndRef} />
@@ -383,8 +397,8 @@ export function GameScreen({ game, onGameEnd }: Props) {
                 className="chat-input"
                 value={inputText}
                 onChange={e => setInputText(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSendMessage()}
-                placeholder="発言を入力..."
+                onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && handleSendMessage()}
+                placeholder="みんなに発言する"
                 disabled={isProcessing}
               />
               <button className="btn btn-send" onClick={handleSendMessage} disabled={isProcessing || !inputText.trim()}>
@@ -392,9 +406,18 @@ export function GameScreen({ game, onGameEnd }: Props) {
               </button>
             </div>
             <div className="action-buttons">
-              <button className="btn btn-co" onClick={() => handleCO('role')} disabled={isProcessing}>
-                CO
+              <button className="btn btn-co" onClick={() => coDialog.current?.showModal()} disabled={isProcessing}>
+                役職CO
               </button>
+              <dialog ref={coDialog} className="co-menu">
+                <form method="dialog">
+                  <h3>みんなに宣言する役職</h3>
+                  <button className="btn" onClick={() => handleCO('role')}>自分の役職（{humanRole?.name}）</button>
+                  {humanRole?.id !== 'seer' && <button className="btn" onClick={() => handleCO('seer')}>占い師</button>}
+                  {humanRole?.id !== 'medium' && <button className="btn" onClick={() => handleCO('medium')}>霊能者</button>}
+                  <button className="btn btn-ghost">キャンセル</button>
+                </form>
+              </dialog>
               <button className="btn btn-advance" onClick={handleAdvanceToVote} disabled={isProcessing}>
                 投票に進む →
               </button>

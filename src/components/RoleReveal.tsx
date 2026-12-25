@@ -1,3 +1,4 @@
+import { Portrait } from "./Portrait";
 // @ts-ignore
 import { ROLES, TEAM_INFO } from '../data/roles.js';
 
@@ -19,7 +20,7 @@ export function RoleReveal({ roleId, onClose }: Props) {
           <h2>あなたの役職</h2>
         </div>
         <div className="reveal-body">
-          <div className="role-icon">{role.icon}</div>
+          <Portrait id="human" className="role-portrait" />
           <div className="role-name" style={{ color: role.color }}>{role.name}</div>
           <div className="team-name" style={{ color: teamInfo?.displayColor || '#aaa' }}>
             {teamInfo?.name || role.team}
