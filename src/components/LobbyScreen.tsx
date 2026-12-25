@@ -12,28 +12,26 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
   const [playerName, setPlayerName] = useState('');
   const [playerCount, setPlayerCount] = useState(7);
   const [preset, setPreset] = useState<'standard' | 'advanced' | 'custom'>('standard');
-  const [customComposition, setCustomComposition] = useState<Record<string, number>>({});
+  const [customComposition, setCustomComposition] = useState<Record<string, number>>(() => DEFAULT_PRESETS[playerCount].composition);
   const [apiProvider, setApiProvider] = useState<ApiProvider>('none');
   const [apiKey, setApiKey] = useState('');
   const [testStatus, setTestStatus] = useState<string>('');
 
   const getComposition = useCallback(() => {
     if (preset === 'custom') return customComposition;
-    return DEFAULT_PRESETS[playerCount]?.composition || {};
+    const base = DEFAULT_PRESETS[playerCount].composition;
+    if (preset === 'standard') return base;
+    const extraRole = playerCount === 5 ? 'knight' : base.fox ? 'madman' : 'fox';
+    return { ...base, villager: base.villager - 1, [extraRole]: (base[extraRole] || 0) + 1 };
   }, [preset, playerCount, customComposition]);
 
   const handleCountChange = (count: number) => {
     setPlayerCount(count);
-    if (preset !== 'custom') {
-      setCustomComposition(DEFAULT_PRESETS[count]?.composition || {});
-    }
   };
 
   const handlePresetChange = (p: 'standard' | 'advanced' | 'custom') => {
+    if (p === 'custom' && preset !== 'custom') setCustomComposition(getComposition());
     setPreset(p);
-    if (p !== 'custom') {
-      setCustomComposition(DEFAULT_PRESETS[playerCount]?.composition || {});
-    }
   };
 
   const handleRoleCountChange = (roleId: string, delta: number) => {
@@ -66,7 +64,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
   const handleStart = () => {
     const name = playerName.trim() || 'プレイヤー';
     const comp = getComposition();
-    const validation = validateComposition(comp);
+    const validation = checkComposition(comp);
     if (preset === 'custom' && !validation.isValid) {
       alert(validation.error || '構成が無効です');
       return;
@@ -81,8 +79,16 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
     });
   };
 
+  function checkComposition(roles: Record<string, number>) {
+    const result = validateComposition(roles);
+    if (result.playerCount !== playerCount) {
+      return { ...result, isValid: false, error: `参加人数の${playerCount}人に合わせてください` };
+    }
+    return result;
+  }
+
   const comp = getComposition();
-  const validation = preset === 'custom' ? validateComposition(comp) : { isValid: true, playerCount };
+  const validation = preset === 'custom' ? checkComposition(comp) : { isValid: true, playerCount };
 
   // Group roles by category
   const rolesByCategory: Record<string, any[]> = {};
@@ -106,7 +112,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
             className="input-field"
             value={playerName}
             onChange={e => setPlayerName(e.target.value)}
-            placeholder="名前を入力"
+            placeholder="未入力なら「プレイヤー」"
             maxLength={10}
           />
         </div>
@@ -213,7 +219,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
         <button
           className="btn btn-primary btn-large btn-start"
           onClick={handleStart}
-          disabled={!playerName.trim() || (preset === 'custom' && !validation.isValid)}
+          disabled={!validation.isValid}
         >
           ゲーム開始
         </button>

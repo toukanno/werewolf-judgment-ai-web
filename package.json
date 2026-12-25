@@ -7,11 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node test/game-test.cjs"
+    "test": "node test/game-test.cjs",
+    "prebuild": "node -e \"require('node:assert/strict').equal(require('react').version, require('react-dom').version, 'React and React DOM versions must match')\""
   },
   "dependencies": {
-    "react": "^19.2.5",
-    "react-dom": "^19.1.0"
+    "react": "19.2.5",
+    "react-dom": "19.2.5"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

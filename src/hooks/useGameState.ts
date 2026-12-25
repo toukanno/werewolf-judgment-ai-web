@@ -70,10 +70,7 @@ function reducer(state: State, action: Action): State {
     case 'INIT_GAME': {
       const { config } = action;
       const gs = new GameState();
-      const comp = config.preset === 'custom'
-        ? config.composition
-        : DEFAULT_PRESETS[config.playerCount]?.composition;
-      gs.initPlayers(config.playerName, config.playerCount, comp);
+      gs.initPlayers(config.playerName, config.playerCount, config.composition);
 
       let ai: any;
       if (config.apiProvider !== 'none' && config.apiKey) {
