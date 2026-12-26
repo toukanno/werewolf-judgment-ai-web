@@ -128,6 +128,7 @@ class GameLogic {
       guarded: null,
       trapped: null,
       healed: [],
+      blessed: null,
       divineResult: null,
       divineTarget: null,
       sageResult: null,
@@ -159,6 +160,9 @@ class GameLogic {
       // Same person healed 2 nights in a row dies
       if (lastDay === day - 1) {
         this.state.killPlayer(actions.heal, 'overhealed');
+        // Include in killed so the morning announcement (and witch
+        // revive targeting) sees this death like any other night death.
+        result.killed.push(actions.heal);
         result.events.push({ type: 'heal_death', target: actions.heal });
       } else {
         result.healed.push(actions.heal);
@@ -169,6 +173,7 @@ class GameLogic {
     // 4. Bless (priest - one time)
     if (actions.bless && !this.state.priestUsed) {
       this.state.priestUsed = true;
+      result.blessed = actions.bless;
       result.events.push({ type: 'bless', target: actions.bless });
     }
 
@@ -320,6 +325,18 @@ class GameLogic {
         continue;
       }
 
+      // Doctor's heal blocks attack
+      if (result.healed && result.healed.includes(targetId)) {
+        events.push({ type: 'heal_success', target: targetId });
+        continue;
+      }
+
+      // Priest's one-time bless blocks attack
+      if (targetId === result.blessed) {
+        events.push({ type: 'bless_success', target: targetId });
+        continue;
+      }
+
       // Trap kills attacking wolves
       if (targetId === this.state.trapTarget) {
         const attackingWolves = this.state.getAliveWerewolves();
@@ -396,6 +413,7 @@ class GameLogic {
         );
         if (slave) {
           this.state.killPlayer(slave.id, 'slave_protection');
+          killed.push(slave.id);
           events.push({ type: 'noble_protected', target: targetId, actualVictim: slave.id });
           continue;
         }
@@ -412,6 +430,7 @@ class GameLogic {
         if (wolves.length > 0) {
           const wolf = wolves[Math.floor(Math.random() * wolves.length)];
           this.state.killPlayer(wolf.id, 'nekomata_retaliate');
+          killed.push(wolf.id);
           events.push({ type: 'nekomata_kill', target: wolf.id });
         }
       }

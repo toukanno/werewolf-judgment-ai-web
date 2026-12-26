@@ -32,6 +32,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const aiRef = useRef<any>(null);
   const isResolvingVote = useRef(false);
+  const nightProcessingRef = useRef(false);
 
   const ai = useAI({
     gameState,
@@ -246,6 +247,11 @@ export function GameScreen({ game, onGameEnd }: Props) {
 
   const handleNightConfirm = useCallback(async () => {
     if (!gameState || !gameLogic) return;
+    // Guard against double-confirm (button mashing / auto-advance effect
+    // racing a manual click): resolveNight must run once per night.
+    // isProcessing state alone is not synchronous enough for this.
+    if (nightProcessingRef.current) return;
+    nightProcessingRef.current = true;
     setIsProcessing(true);
 
     try {
@@ -264,6 +270,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
         else if (ability === 'sageDiv') actions.sageDiv = nightTarget;
         else if (ability === 'trap') actions.trap = nightTarget;
         else if (ability === 'heal') actions.heal = nightTarget;
+        else if (ability === 'bless') actions.bless = nightTarget;
       }
 
       const result = gameLogic.resolveNight(actions);
@@ -322,6 +329,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       setAiStatementsStarted(false);
       setHumanSpoken(false);
     } finally {
+      nightProcessingRef.current = false;
       setIsProcessing(false);
     }
   }, [gameState, gameLogic, nightTarget, addSystemMessage, setPhase, setDay, setGameOver, onGameEnd]);
