@@ -16,9 +16,10 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onConfirm: () => void;
+  disabled?: boolean;
 }
 
-export function NightAction({ role, targets, selectedId, onSelect, onConfirm }: Props) {
+export function NightAction({ role, targets, selectedId, onSelect, onConfirm, disabled }: Props) {
   const roleData = ROLES[role];
   if (!roleData || !roleData.nightAction) return null;
 
@@ -42,6 +43,7 @@ export function NightAction({ role, targets, selectedId, onSelect, onConfirm }: 
             key={t.id}
             className={`target-btn ${selectedId === t.id ? 'selected' : ''}`}
             onClick={() => onSelect(t.id)}
+            disabled={disabled}
           >
             <Portrait className="target-avatar" id={t.id} />
             <span className="target-name">{t.name}</span>
@@ -51,7 +53,7 @@ export function NightAction({ role, targets, selectedId, onSelect, onConfirm }: 
       <button
         className="btn btn-primary btn-confirm"
         onClick={onConfirm}
-        disabled={!selectedId}
+        disabled={!selectedId || disabled}
       >
         決定
       </button>

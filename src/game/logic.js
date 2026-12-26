@@ -9,34 +9,47 @@ class GameLogic {
     this.ai = ai;
   }
 
-  /**
-   * Tally votes with mayor's double vote
-   */
-  tallyVotes(votes) {
+  getVoteTargets(voterId, candidateIds = null) {
+    const alive = this.state.getAlive();
+    if (!alive.some(player => player.id === voterId)) return [];
+    return alive.filter(player => player.id !== voterId && (
+      candidateIds === null || candidateIds.includes(player.id)
+    ));
+  }
+
+  /** Collect eligible ballots and apply the mayor's vote weight. */
+  countVotes(ballots, candidateIds) {
+    const votes = {};
     const counts = Object.create(null);
-    const aliveIds = new Set(this.state.getAlive().map(player => player.id));
-
-    for (const [voterId, targetId] of Object.entries(votes)) {
-      if (voterId === targetId || !aliveIds.has(voterId) || !aliveIds.has(targetId)) continue;
-      const role = ROLES[this.state.getEffectiveRole(voterId)];
-
-      // Mayor gets double vote
-      const voteWeight = role && role.id === 'mayor' ? 2 : 1;
-      counts[targetId] = (counts[targetId] || 0) + voteWeight;
+    for (const [voterId, targetId] of Object.entries(ballots)) {
+      if (!this.getVoteTargets(voterId, candidateIds).some(player => player.id === targetId)) continue;
+      votes[voterId] = targetId;
+      const weight = this.state.getEffectiveRole(voterId) === 'mayor' ? 2 : 1;
+      counts[targetId] = (counts[targetId] || 0) + weight;
     }
 
-    const values = Object.values(counts);
-    if (values.length === 0) {
-      this.state.executedToday = null;
-      return null;
-    }
+    const highest = Math.max(0, ...Object.values(counts));
+    const leaders = Object.keys(counts).filter(id => counts[id] === highest);
+    return { votes, counts, leaders };
+  }
 
-    const maxVotes = Math.max(...values);
-    const candidates = Object.keys(counts).filter(id => counts[id] === maxVotes);
-    const executed = candidates[Math.floor(Math.random() * candidates.length)];
-
+  tallyVotes(votes) {
+    const { leaders } = this.countVotes(votes, null);
+    const executed = leaders.length === 0 ? null : leaders[Math.floor(Math.random() * leaders.length)];
     this.state.executedToday = executed;
     return executed;
+  }
+
+  resolveVote(ballots, candidateIds = null) {
+    const { votes, counts, leaders } = this.countVotes(ballots, candidateIds);
+    const tieBreak = this.state.rules.tieBreak;
+    const tied = leaders.length > 1;
+    const runoffIds = tied && tieBreak === 'runoff' && candidateIds === null ? leaders : [];
+    const executedId = leaders.length === 0 || runoffIds.length > 0 || (tied && tieBreak === 'skip')
+      ? null
+      : leaders.length === 1 ? leaders[0] : leaders[Math.floor(Math.random() * leaders.length)];
+    this.state.executedToday = executedId;
+    return { executedId, runoffIds, votes, counts };
   }
 
   /**
@@ -124,7 +137,7 @@ class GameLogic {
     };
 
     // 1. Guard (knight)
-    if (actions.guard && actions.guard !== this.state.lastGuardTarget
+    if (actions.guard && (this.state.rules.allowConsecutiveGuard || actions.guard !== this.state.lastGuardTarget)
         && this.state.getPlayerById(actions.guard)?.isAlive) {
       result.guarded = actions.guard;
       result.events.push({ type: 'guard', target: actions.guard });
@@ -407,19 +420,20 @@ class GameLogic {
     return { killed, events };
   }
 
-  /**
-   * Get AI night action
-   */
-  async getAiNightAction(player) {
-    if (!this.state.getPlayerById(player.id)?.isAlive) return null;
+  getNightTargets(playerId) {
+    const alive = this.state.getAlive();
+    if (!alive.some(player => player.id === playerId)) return [];
+    const role = ROLES[this.state.getEffectiveRole(playerId)];
+    if (!role?.nightAction || role.ability === 'mediumDive') return [];
 
-    const role = ROLES[this.state.getEffectiveRole(player.id)];
-    if (!role?.nightAction) return null;
-
-    const targets = this.state.getAlive().filter(target =>
-      target.id !== player.id
-      && (role.ability !== 'guard' || target.id !== this.state.lastGuardTarget)
+    return alive.filter(target =>
+      target.id !== playerId
+      && (role.ability !== 'guard' || this.state.rules.allowConsecutiveGuard || target.id !== this.state.lastGuardTarget)
     );
+  }
+
+  async getAiNightAction(player) {
+    const targets = this.getNightTargets(player.id);
     if (targets.length === 0) return null;
 
     const targetId = await this.ai.getNightAction(player, targets, this.state);

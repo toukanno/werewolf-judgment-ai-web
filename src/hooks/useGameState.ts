@@ -69,7 +69,7 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case 'INIT_GAME': {
       const { config } = action;
-      const gs = new GameState();
+      const gs = new GameState(config.rules);
       gs.initPlayers(config.playerName, config.playerCount, config.composition);
 
       let ai: any;

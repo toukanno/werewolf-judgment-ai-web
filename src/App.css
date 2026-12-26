@@ -833,3 +833,92 @@ body {background:var(--bg) url(/moon.jpg) center 38%/cover fixed}
   .preset-btn {font-size:12px}
   .api-key-row input {min-width:0}
 }
+
+.room-rules {
+  display: grid;
+  gap: 12px;
+  padding: clamp(10px, 3vw, 16px);
+  border: 1px solid var(--gold-dark);
+  border-radius: var(--radius);
+  background: #090e19;
+}
+
+.room-rules h3 {
+  color: var(--gold-light);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.room-rule {
+  min-inline-size: 0;
+  border: 0;
+}
+
+.room-rule legend {
+  margin-block-end: 5px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.room-rule-options {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
+.room-rule-option {
+  cursor: pointer;
+  position: relative;
+}
+
+.room-rule-option input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.room-rule-option span {
+  display: grid;
+  place-items: center;
+  min-block-size: 44px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface2);
+  color: var(--text2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.room-rule-option:hover span {
+  border-color: var(--gold-light);
+}
+
+.room-rule-option input:checked + span {
+  border-color: var(--gold);
+  background: var(--gold-light);
+  color: #321a12;
+  font-weight: 700;
+}
+
+.room-rule-option input:focus-visible + span {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.room-rule-help {
+  margin-block-start: 5px;
+  color: var(--text2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vote-instructions {
+  color: var(--text-dim, #b6a89a);
+  font-size: 0.875rem;
+  margin: 0 0 0.75rem;
+  text-align: center;
+}

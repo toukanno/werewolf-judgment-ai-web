@@ -3,12 +3,15 @@
  * Manages all game state including players, phases, roles, and role-specific tracking
  */
 
+import { normalizeRoomRules } from './rules.js';
+
 class GameState {
-  constructor() {
-    this.reset();
+  constructor(rules) {
+    this.reset(rules);
   }
 
-  reset() {
+  reset(rules = this.rules) {
+    this.rules = normalizeRoomRules(rules);
     this.players = [];
     this.day = 1;
     this.phase = "day";
@@ -350,6 +353,7 @@ class GameState {
       if (typeof localStorage === "undefined") return;
       const data = {
         version: GameState.SAVE_VERSION,
+        rules: this.rules,
         players: this.players,
         day: this.day,
         phase: this.phase,
@@ -397,6 +401,7 @@ class GameState {
         return false;
       }
       Object.assign(this, {
+        rules: normalizeRoomRules(data.rules),
         players: data.players,
         day: data.day,
         phase: data.phase,

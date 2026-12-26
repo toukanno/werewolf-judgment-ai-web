@@ -1,6 +1,6 @@
 import { Portrait } from './Portrait';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { ChatMessage, GamePhase } from '../types';
+import type { ChatMessage, Player, VoteResolution } from '../types';
 import { useAI } from '../hooks/useAI';
 import { ChatMessageBubble } from './ChatMessage';
 import { VoteGrid } from './VoteGrid';
@@ -22,6 +22,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const [inputText, setInputText] = useState('');
   const [humanSpoken, setHumanSpoken] = useState(false);
   const [voteTarget, setVoteTarget] = useState<string | null>(null);
+  const [runoffIds, setRunoffIds] = useState<string[] | null>(null);
   const [nightTarget, setNightTarget] = useState<string | null>(null);
   const [aiStatementsStarted, setAiStatementsStarted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -30,6 +31,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const aiRef = useRef<any>(null);
+  const isResolvingVote = useRef(false);
 
   const ai = useAI({
     gameState,
@@ -60,6 +62,9 @@ export function GameScreen({ game, onGameEnd }: Props) {
   // Is the human player alive?
   const human = gameState?.getHuman();
   const humanAlive = human?.isAlive ?? false;
+  const voteTargets: Player[] = state.phase === 'vote' && humanAlive
+    ? gameLogic.getVoteTargets(human.id, runoffIds)
+    : [];
 
   // Auto-advance when human is dead
   useEffect(() => {
@@ -75,15 +80,6 @@ export function GameScreen({ game, onGameEnd }: Props) {
       }
     }
   }, [state.phase, humanAlive, state.isAiSpeaking, aiStatementsStarted, isProcessing, state.isGameOver]);
-
-  useEffect(() => {
-    if (!gameState || state.isGameOver || humanAlive) return;
-
-    if (state.phase === 'vote' && !isProcessing) {
-      // Dead human: auto-vote
-      handleAutoVote();
-    }
-  }, [state.phase, humanAlive, isProcessing, state.isGameOver]);
 
   useEffect(() => {
     if (!gameState || state.isGameOver || humanAlive) return;
@@ -153,97 +149,100 @@ export function GameScreen({ game, onGameEnd }: Props) {
 
   const handleAdvanceToVote = useCallback(() => {
     aiRef.current.cancel();
+    if (gameState) gameState.phase = 'vote';
     setPhase('vote');
     setVoteTarget(null);
+    setRunoffIds(null);
     addSystemMessage('【投票フェーズ】処刑する人を選んでください');
-  }, [setPhase, addSystemMessage]);
+  }, [gameState, setPhase, addSystemMessage]);
 
-  const handleAutoVote = useCallback(async () => {
-    if (!gameState || !gameLogic) return;
+  const resolveVoteRound = useCallback(async (selectedId: string | null) => {
+    if (!gameState || !gameLogic || isResolvingVote.current) return;
+
+    const humanPlayer = gameState.getHuman();
+    const eligible: Player[] = gameLogic.getVoteTargets(humanPlayer.id, runoffIds);
+    if (eligible.length > 0 && !eligible.some(target => target.id === selectedId)) return;
+
+    isResolvingVote.current = true;
     setIsProcessing(true);
 
     try {
-      addSystemMessage('（あなたは死亡しているため、観戦中です）');
+      const ballots = await aiRef.current.getAiVotes(runoffIds);
+      if (selectedId) ballots[humanPlayer.id] = selectedId;
+      const result: VoteResolution = gameLogic.resolveVote(ballots, runoffIds);
+      const nameOf = (id: string) => gameState.getPlayerById(id)?.name ?? id;
 
-      const aiVotes = await aiRef.current.getAiVotes();
-      const executed = gameLogic.tallyVotes(aiVotes);
-      if (executed) {
-        const executedPlayer = gameState.getPlayerById(executed);
-        addSystemMessage(`投票の結果、${executedPlayer?.name || '???'}が処刑されました`);
-        gameLogic.handleExecution(executed);
-        gameState.save();
+      if (gameState.rules.voteVisibility === 'public') {
+        for (const [voterId, targetId] of Object.entries(result.votes)) {
+          const voter: Player = gameState.getPlayerById(voterId);
+          addMessage({
+            id: `vote_${gameState.day}_${runoffIds ? 'runoff' : 'first'}_${voterId}`,
+            sender: voterId,
+            senderName: voter.name,
+            content: `${nameOf(targetId)}に投票しました`,
+            isHuman: voter.isHuman,
+            avatarColor: voter.avatarColor,
+            avatarBg: voter.avatarBg,
+            initial: voter.initial,
+            type: 'vote',
+          });
+        }
+      }
+      const totals = Object.entries(result.counts)
+        .sort((left, right) => right[1] - left[1])
+        .map(([id, total]) => `${nameOf(id)} ${total}票`);
+      addSystemMessage(totals.length > 0 ? `【得票数】${totals.join(' ／ ')}` : '有効な票はありませんでした');
+
+      if (result.runoffIds.length > 0) {
+        setRunoffIds(result.runoffIds);
+        setVoteTarget(null);
+        addSystemMessage(`同票のため、${result.runoffIds.map(nameOf).join('・')}で決選投票を行います`);
+        return;
+      }
+
+      if (result.executedId) {
+        const highest = result.counts[result.executedId];
+        if (Object.values(result.counts).filter(total => total === highest).length > 1) {
+          addSystemMessage('最多得票が同数のため、抽選で処刑先を決めました');
+        }
+        addSystemMessage(`投票の結果、${nameOf(result.executedId)}が処刑されました`);
+        gameLogic.handleExecution(result.executedId);
+      } else {
+        addSystemMessage('処刑なしで夜に進みます');
       }
 
       const winner = gameState.checkWinCondition();
       if (winner) {
         setGameOver(winner);
-        setTimeout(onGameEnd, 1500);
-        setIsProcessing(false);
-        return;
-      }
-
-      setPhase('night');
-      setNightTarget(null);
-      addSystemMessage('【夜】');
-    } catch (e) {
-      console.error('Auto vote error:', e);
-      addSystemMessage('エラーが発生しました。投票をスキップします。');
-      setPhase('night');
-    } finally {
-      setIsProcessing(false);
-    }
-  }, [gameState, gameLogic, addMessage, addSystemMessage, setPhase, setGameOver, onGameEnd]);
-
-  const handleVoteConfirm = useCallback(async () => {
-    if (!voteTarget || !gameState || !gameLogic) return;
-    setIsProcessing(true);
-
-    try {
-      const h = gameState.getHuman();
-      const target = gameState.getPlayerById(voteTarget);
-      addMessage({
-        id: `msg_${Date.now()}`,
-        sender: h.id,
-        senderName: h.name,
-        content: `${target?.name || '???'}に投票しました`,
-        isHuman: true,
-        avatarColor: h.avatarColor,
-        avatarBg: h.avatarBg,
-        initial: h.initial,
-        type: 'vote',
-      });
-
-      const aiVotes = await aiRef.current.getAiVotes();
-      const allVotes: Record<string, string> = { [h.id]: voteTarget, ...aiVotes };
-
-      const executed = gameLogic.tallyVotes(allVotes);
-      if (executed) {
-        const executedPlayer = gameState.getPlayerById(executed);
-        addSystemMessage(`投票の結果、${executedPlayer?.name || '???'}が処刑されました`);
-        gameLogic.handleExecution(executed);
         gameState.save();
-      }
-
-      const winner = gameState.checkWinCondition();
-      if (winner) {
-        setGameOver(winner);
         setTimeout(onGameEnd, 1500);
-        setIsProcessing(false);
         return;
       }
 
+      gameState.phase = 'night';
+      gameState.save();
+      setRunoffIds(null);
       setPhase('night');
       setNightTarget(null);
       addSystemMessage('【夜】能力を使用してください');
-    } catch (e) {
-      console.error('Vote error:', e);
-      addSystemMessage('投票処理でエラーが発生しました。夜フェーズに進みます。');
+    } catch (error) {
+      console.error('Vote error:', error);
+      addSystemMessage('投票処理でエラーが発生しました。夜に進みます。');
+      gameState.phase = 'night';
+      setRunoffIds(null);
       setPhase('night');
       setNightTarget(null);
     } finally {
+      isResolvingVote.current = false;
       setIsProcessing(false);
     }
-  }, [voteTarget, gameState, gameLogic, addMessage, addSystemMessage, setPhase, setGameOver, onGameEnd]);
+  }, [gameState, gameLogic, runoffIds, addMessage, addSystemMessage, setPhase, setGameOver, onGameEnd]);
+
+  const shouldAutoVote = state.phase === 'vote' && voteTargets.length === 0;
+  useEffect(() => {
+    if (!gameState || state.isGameOver || isProcessing || !shouldAutoVote) return;
+    void resolveVoteRound(null);
+  }, [gameState, state.isGameOver, isProcessing, shouldAutoVote, resolveVoteRound]);
 
   const handleNightConfirm = useCallback(async () => {
     if (!gameState || !gameLogic) return;
@@ -256,7 +255,8 @@ export function GameScreen({ game, onGameEnd }: Props) {
       const actions: Record<string, string> = await aiRef.current.getAiNightActions();
 
       // Add human action only if alive and has ability
-      if (h.isAlive && humanRole?.nightAction && nightTarget) {
+      const eligible: Player[] = gameLogic.getNightTargets(h.id);
+      if (humanRole && nightTarget && eligible.some(target => target.id === nightTarget)) {
         const ability = humanRole.ability;
         if (ability === 'divine') actions.divine = nightTarget;
         else if (ability === 'guard') actions.guard = nightTarget;
@@ -331,13 +331,13 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const humanRole = ROLES[gameState.getEffectiveRole(human?.id)];
   const alive = gameState.getAlive();
   const isNightPhase = state.phase === 'night';
-  const humanHasNightAction = humanRole?.nightAction && humanAlive;
+  const nightTargets: Player[] = isNightPhase && humanAlive ? gameLogic.getNightTargets(human.id) : [];
 
   return (
     <div className={`screen screen-game ${isNightPhase ? 'night' : ''}`}>
       {/* Role Reveal Overlay */}
       {state.showRoleReveal && state.humanRole && (
-        <RoleReveal roleId={state.humanRole} onClose={() => showRoleReveal(false)} />
+        <RoleReveal roleId={state.humanRole} allowConsecutiveGuard={gameState.rules.allowConsecutiveGuard} onClose={() => showRoleReveal(false)} />
       )}
 
       {/* Header */}
@@ -431,46 +431,37 @@ export function GameScreen({ game, onGameEnd }: Props) {
           </div>
         )}
 
-        {state.phase === 'vote' && !state.isGameOver && humanAlive && (
-          <VoteGrid
-            targets={alive.filter((p: any) => p.id !== human?.id).map((p: any) => ({
-              id: p.id,
-              name: p.name,
-              avatarColor: p.avatarColor,
-              avatarBg: p.avatarBg,
-              initial: p.initial,
-            }))}
-            selectedId={voteTarget}
-            onSelect={setVoteTarget}
-            onConfirm={handleVoteConfirm}
-            disabled={isProcessing}
-          />
-        )}
-
-        {state.phase === 'vote' && !state.isGameOver && !humanAlive && (
-          <div className="night-skip">
-            <p>投票中... 観戦しています</p>
-          </div>
+        {state.phase === 'vote' && !state.isGameOver && (
+          voteTargets.length > 0 ? (
+            <VoteGrid
+              targets={voteTargets}
+              selectedId={voteTarget}
+              onSelect={setVoteTarget}
+              onConfirm={() => void resolveVoteRound(voteTarget)}
+              disabled={isProcessing}
+              isRunoff={runoffIds !== null}
+              revealBallots={gameState.rules.voteVisibility === 'public'}
+            />
+          ) : (
+            <div className="night-skip" role="status">
+              <p>{runoffIds ? '決選投票を集計中…' : '投票を集計中…'}</p>
+            </div>
+          )
         )}
 
         {state.phase === 'night' && !state.isGameOver && humanAlive && (
-          humanHasNightAction ? (
+          nightTargets.length > 0 ? (
             <NightAction
               role={gameState.getEffectiveRole(human.id)}
-              targets={alive.filter((p: any) => p.id !== human?.id).map((p: any) => ({
-                id: p.id,
-                name: p.name,
-                avatarColor: p.avatarColor,
-                avatarBg: p.avatarBg,
-                initial: p.initial,
-              }))}
+              targets={nightTargets}
+              disabled={isProcessing}
               selectedId={nightTarget}
               onSelect={setNightTarget}
               onConfirm={handleNightConfirm}
             />
           ) : (
             <div className="night-skip">
-              <p>あなたの役職には夜のアクションがありません</p>
+              <p>この夜に選べる行動はありません</p>
               <button className="btn btn-primary" onClick={handleNightConfirm} disabled={isProcessing}>
                 朝を待つ
               </button>

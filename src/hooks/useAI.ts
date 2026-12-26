@@ -1,5 +1,5 @@
 import { useRef, useCallback } from 'react';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, Player, VoteRecord } from '../types';
 
 // @ts-ignore
 import { ROLES } from '../data/roles.js';
@@ -91,30 +91,30 @@ export function useAI({
     setAiSpeaking(false);
   }, [gameState, gameLogic, addMessage, setAiSpeaking]);
 
-  const getAiVotes = useCallback(async (): Promise<Record<string, string>> => {
+  const getAiVotes = useCallback(async (candidateIds: string[] | null): Promise<VoteRecord> => {
     if (!gameState || !gameLogic) return {};
 
-    const alive = gameState.getAlive();
-    const aiPlayers = alive.filter((p: any) => !p.isHuman);
-    const targets = alive;
-    const votes: Record<string, string> = {};
+    const aiPlayers: Player[] = gameState.getAlive().filter((player: Player) => !player.isHuman);
+    const votes: VoteRecord = {};
 
     for (const player of aiPlayers) {
+      const targets: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
+      if (targets.length === 0) continue;
+
+      let choice: string | null = null;
       try {
-        const targetId = await gameLogic.ai.getVote(player, targets.filter((t: any) => t.id !== player.id), gameState);
-        votes[player.id] = targetId;
-        const target = gameState.getPlayerById(targetId);
-        addMessage(makeMessage(player, `${target?.name || '???'}に投票しました`, 'vote'));
-      } catch (e) {
-        console.error('AI vote error:', e);
-        const randomTarget = targets.filter((t: any) => t.id !== player.id)[0];
-        if (randomTarget) votes[player.id] = randomTarget.id;
+        choice = await gameLogic.ai.getVote(player, targets, gameState);
+      } catch (error) {
+        console.error('AI vote error:', error);
       }
-      await new Promise(r => setTimeout(r, 300 + Math.random() * 400));
+
+      const eligible: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
+      const selected = eligible.find(target => target.id === choice) ?? eligible[0];
+      if (selected) votes[player.id] = selected.id;
     }
 
     return votes;
-  }, [gameState, gameLogic, addMessage]);
+  }, [gameState, gameLogic]);
 
   const getAiNightActions = useCallback(async (): Promise<Record<string, string>> => {
     if (!gameState || !gameLogic) return {};

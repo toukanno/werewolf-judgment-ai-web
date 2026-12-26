@@ -4,10 +4,11 @@
 // --- モジュールをインライン読み込み (グローバルスコープに注入) ---
 const fs = require("fs");
 const files = [
-  "src/data/roles.js", "src/data/players.js",
+  "src/data/roles.js", "src/data/players.js", "src/game/rules.js",
   "src/game/state.js", "src/game/logic.js", "src/ai/mock.js", "src/ai/openrouter.js"
 ];
 const combined = files.map(f => fs.readFileSync(f, "utf8")).join("\n")
+  .replace(/^import\s*\{\s*normalizeRoomRules\s*\}\s*from\s*['"]\.\/rules\.js['"];?\s*$/gm, '')
   .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');  // Strip ES module export lines
 new Function(combined + "\n" + "Object.assign(globalThis, {ROLES, DEFAULT_PRESETS, AI_PLAYERS, GameState, GameLogic, MockAI, OpenRouterAI, getCompositionText});")();
 
@@ -17,6 +18,109 @@ let failed = 0;
 function assert(condition, msg) {
   if (condition) { passed++; console.log(`  ✓ ${msg}`); }
   else { failed++; console.error(`  ✗ ${msg}`); }
+}
+
+async function testRoomRules() {
+  console.log("\n=== 村のルール設定テスト ===");
+
+  const createFixture = rules => {
+    const state = new GameState(rules);
+    state.players = [
+      { id: "a", name: "A", role: "villager", isAlive: true, isHuman: true },
+      { id: "b", name: "B", role: "villager", isAlive: true },
+      { id: "c", name: "C", role: "knight", isAlive: true },
+      { id: "d", name: "D", role: "villager", isAlive: true },
+      { id: "e", name: "E", role: "villager", isAlive: true },
+      { id: "dead", name: "死亡者", role: "villager", isAlive: false },
+      { id: "paused", name: "行動停止者", role: "villager", isAlive: true },
+    ];
+    state.suspendedPlayers = ["paused"];
+    return state;
+  };
+
+  const defaultRules = new GameState().rules;
+  const invalidRules = new GameState({
+    tieBreak: "invalid",
+    voteVisibility: "invalid",
+    allowConsecutiveGuard: "true",
+  }).rules;
+  assert(defaultRules.tieBreak === "runoff" && defaultRules.voteVisibility === "public" &&
+    defaultRules.allowConsecutiveGuard === false, "未指定の設定には村の既定値を使う");
+  assert(invalidRules.tieBreak === defaultRules.tieBreak &&
+    invalidRules.voteVisibility === defaultRules.voteVisibility &&
+    invalidRules.allowConsecutiveGuard === defaultRules.allowConsecutiveGuard, "不正な設定値には既定値を使う");
+
+  const state = createFixture();
+  const logic = new GameLogic(state, new MockAI());
+  const tiedBallot = { a: "b", b: "a", c: "a", d: "b", e: "c", dead: "b", paused: "a", unknown: "b" };
+  const first = logic.resolveVote(tiedBallot);
+  assert(first.executedId === null && first.runoffIds.length === 2 &&
+    first.runoffIds.includes("a") && first.runoffIds.includes("b"), "初回の同票は最多得票者だけで再投票");
+  assert(first.counts.a === 2 && first.counts.b === 2 && first.counts.c === 1 &&
+    Object.keys(first.votes).length === 5, "無資格者の票を除外して有効票だけ集計する");
+  assert(state.executedToday === null, "再投票前には処刑対象が決まらない");
+
+  const forA = logic.getVoteTargets("a", [...first.runoffIds, "dead", "paused", "unknown"]);
+  assert(forA.length === 1 && forA[0].id === "b", "再投票では自分・無資格・存在しない対象を選べない");
+  assert(["dead", "paused", "unknown"].every(id => logic.getVoteTargets(id).length === 0), "無資格のプレイヤーに投票先は出ない");
+  const invalidRunoff = logic.resolveVote({ a: "a", b: "c", c: "dead", d: "unknown" }, first.runoffIds);
+  assert(invalidRunoff.executedId === null && Object.keys(invalidRunoff.votes).length === 0, "再投票の範囲外の票では処刑しない");
+
+  const second = logic.resolveVote(tiedBallot, first.runoffIds);
+  assert(first.runoffIds.includes(second.executedId) && (second.runoffIds?.length ?? 0) === 0,
+    "再投票も同票なら候補内から選び、投票を終了する");
+
+  const skipLogic = new GameLogic(createFixture({ tieBreak: "skip" }), new MockAI());
+  const skipped = skipLogic.resolveVote(tiedBallot);
+  assert(skipped.executedId === null && (skipped.runoffIds?.length ?? 0) === 0, "処刑なし設定の同票は処刑と再投票を行わない");
+
+  const randomLogic = new GameLogic(createFixture({ tieBreak: "random" }), new MockAI());
+  const selected = randomLogic.resolveVote(tiedBallot);
+  assert(["a", "b"].includes(selected.executedId) && (selected.runoffIds?.length ?? 0) === 0,
+    "抽選設定では最多得票者だけから初回で処刑対象を決める");
+
+  state.players.find(player => player.id === "d").role = "mayor";
+  const mayorVote = logic.resolveVote(tiedBallot);
+  assert(mayorVote.executedId === "b" && mayorVote.counts.b === 3, "市長の票は重みを2として集計する");
+
+  const repeatState = createFixture({ allowConsecutiveGuard: true });
+  const repeatLogic = new GameLogic(repeatState, new MockAI());
+  repeatLogic.resolveNight({ guard: "b" });
+  repeatState.day++;
+  assert(await repeatLogic.ai.getNightAction(repeatState.getPlayerById("c"), [repeatState.getPlayerById("b")], repeatState) === "b",
+    "連続護衛を許可するとオフラインAIが前夜の護衛先を選べる");
+  assert(repeatLogic.resolveNight({ guard: "b", attack: "b" }).guarded === "b" &&
+    repeatState.getPlayerById("b").isAlive, "護衛を許可すると連夜の護衛が適用される");
+
+  const storage = new Map();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+  });
+  try {
+    const custom = createFixture({ tieBreak: "skip", voteVisibility: "secret", allowConsecutiveGuard: true });
+    custom.save();
+    const restored = new GameState();
+    assert(restored.load() && restored.rules.tieBreak === "skip" && restored.rules.voteVisibility === "secret" &&
+      restored.rules.allowConsecutiveGuard === true, "保存した対戦にルール設定が復元される");
+
+    const legacy = JSON.parse(storage.get(GameState.SAVE_KEY));
+    delete legacy.rules;
+    storage.set(GameState.SAVE_KEY, JSON.stringify(legacy));
+    const restoredLegacy = new GameState();
+    assert(restoredLegacy.load() && restoredLegacy.rules.tieBreak === defaultRules.tieBreak &&
+      restoredLegacy.rules.voteVisibility === defaultRules.voteVisibility &&
+      restoredLegacy.rules.allowConsecutiveGuard === defaultRules.allowConsecutiveGuard,
+      "設定を含まない既存セーブを既定値で復元できる");
+  } finally {
+    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+    else delete globalThis.localStorage;
+  }
 }
 
 async function runTests() {
@@ -257,6 +361,8 @@ async function runTests() {
     global.fetch = fetchBefore;
     AbortSignal.timeout = timeoutBefore;
   }
+
+  await testRoomRules();
 
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);

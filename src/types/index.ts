@@ -80,6 +80,19 @@ export type Screen = 'title' | 'lobby' | 'game' | 'result' | 'guide';
 export type GamePhase = 'day' | 'vote' | 'night';
 export type ApiProvider = 'groq' | 'openrouter' | 'openai' | 'anthropic' | 'none';
 
+export interface RoomRules {
+  tieBreak: 'runoff' | 'random' | 'skip';
+  voteVisibility: 'public' | 'secret';
+  allowConsecutiveGuard: boolean;
+}
+
+export interface VoteResolution {
+  executedId: string | null;
+  runoffIds: string[];
+  votes: VoteRecord;
+  counts: Record<string, number>;
+}
+
 export interface GameConfig {
   playerName: string;
   playerCount: number;
@@ -87,4 +100,5 @@ export interface GameConfig {
   composition: Record<string, number>;
   apiProvider: ApiProvider;
   apiKey: string;
+  rules?: RoomRules;
 }
