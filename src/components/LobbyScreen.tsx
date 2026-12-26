@@ -1,6 +1,7 @@
 import { Portrait } from './Portrait';
 import { useState, useCallback } from 'react';
-import type { GameConfig, ApiProvider } from '../types';
+import type { GameConfig, ApiProvider, RoomRules } from '../types';
+import { DEFAULT_ROOM_RULES } from '../game/rules.js';
 // @ts-ignore
 import { ROLES, DEFAULT_PRESETS, ROLE_CATEGORIES, TEAM_INFO, validateComposition, getCompositionText } from '../data/roles.js';
 
@@ -8,6 +9,17 @@ interface Props {
   onStartGame: (config: GameConfig) => void;
   onBack: () => void;
 }
+
+const tieBreakOptions = [
+  { value: 'runoff', label: '決選投票', description: '最多得票者だけで1回再投票し、再び同票なら抽選します。' },
+  { value: 'random', label: '抽選', description: '最多得票者の中から抽選で処刑します。' },
+  { value: 'skip', label: '処刑なし', description: '同票なら誰も処刑せず、夜に進みます。' },
+] as const;
+
+const voteVisibilityOptions = [
+  { value: 'public', label: '公開', description: '集計後に誰が誰に投票したかを表示します。' },
+  { value: 'secret', label: '匿名', description: '集計後に候補ごとの得票数だけを表示します。' },
+] as const;
 
 export function LobbyScreen({ onStartGame, onBack }: Props) {
   const [playerName, setPlayerName] = useState('');
@@ -17,6 +29,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
   const [apiProvider, setApiProvider] = useState<ApiProvider>('none');
   const [apiKey, setApiKey] = useState('');
   const [testStatus, setTestStatus] = useState<string>('');
+  const [rules, setRules] = useState<RoomRules>(DEFAULT_ROOM_RULES);
 
   const getComposition = useCallback(() => {
     if (preset === 'custom') return customComposition;
@@ -77,6 +90,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
       composition: comp,
       apiProvider,
       apiKey,
+      rules,
     });
   };
 
@@ -191,6 +205,72 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
             </div>
           </div>
         )}
+
+        <section className="room-rules" aria-labelledby="room-rules-title">
+          <h3 id="room-rules-title">投票・村のルール</h3>
+          <fieldset className="room-rule" aria-describedby="tie-break-help">
+            <legend>最多票が同じとき</legend>
+            <div className="room-rule-options">
+              {tieBreakOptions.map(option => (
+                <label className="room-rule-option" key={option.value}>
+                  <input
+                    type="radio"
+                    name="tie-break"
+                    value={option.value}
+                    checked={rules.tieBreak === option.value}
+                    onChange={() => setRules(prev => ({ ...prev, tieBreak: option.value }))}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="room-rule-help" id="tie-break-help">
+              {tieBreakOptions.find(option => option.value === rules.tieBreak)?.description}
+            </p>
+          </fieldset>
+          <fieldset className="room-rule" aria-describedby="vote-visibility-help">
+            <legend>投票先の公開</legend>
+            <div className="room-rule-options">
+              {voteVisibilityOptions.map(option => (
+                <label className="room-rule-option" key={option.value}>
+                  <input
+                    type="radio"
+                    name="vote-visibility"
+                    value={option.value}
+                    checked={rules.voteVisibility === option.value}
+                    onChange={() => setRules(prev => ({ ...prev, voteVisibility: option.value }))}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="room-rule-help" id="vote-visibility-help">
+              {voteVisibilityOptions.find(option => option.value === rules.voteVisibility)?.description}
+            </p>
+          </fieldset>
+          <fieldset className="room-rule" aria-describedby="guard-rule-help">
+            <legend>狩人の連続護衛</legend>
+            <div className="room-rule-options">
+              {[false, true].map(allowed => (
+                <label className="room-rule-option" key={String(allowed)}>
+                  <input
+                    type="radio"
+                    name="consecutive-guard"
+                    value={allowed ? 'allow' : 'deny'}
+                    checked={rules.allowConsecutiveGuard === allowed}
+                    onChange={() => setRules(prev => ({ ...prev, allowConsecutiveGuard: allowed }))}
+                  />
+                  <span>{allowed ? '許可' : '禁止'}</span>
+                </label>
+              ))}
+            </div>
+            <p className="room-rule-help" id="guard-rule-help">
+              {rules.allowConsecutiveGuard
+                ? '前の夜に護衛した相手を、続けて護衛できます。'
+                : '前の夜に護衛した相手は、次の夜の候補から外れます。'}
+            </p>
+          </fieldset>
+        </section>
 
         <div className="lobby-section">
           <label className="lobby-label">AI設定</label>

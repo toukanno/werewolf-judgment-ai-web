@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 declare module '*.js' {
@@ -20,7 +22,7 @@ declare module '*.js' {
   export function createAvatarSVG(player: any, size?: number): string;
   export function createAvatarDataURL(player: any, size?: number): string;
   export class GameState {
-    constructor();
+    constructor(rules?: import("./types").RoomRules);
     players: any[];
     day: number;
     phase: string;

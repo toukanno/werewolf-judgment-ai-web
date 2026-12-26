@@ -332,7 +332,7 @@ class MockAI {
       return candidates.length > 0 ? this._pick(candidates).id : null;
     }
     if (ability === "guard") {
-      const guardable = targets.filter(t => t.id !== state.lastGuardTarget);
+      const guardable = targets.filter(t => state.rules.allowConsecutiveGuard || t.id !== state.lastGuardTarget);
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
     if (ability === "divine" || ability === "sageDiv" || ability === "fakeDivine" || ability === "weakDivine") {
