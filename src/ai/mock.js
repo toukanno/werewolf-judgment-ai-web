@@ -258,26 +258,9 @@ class MockAI {
 
     if (!targets || targets.length === 0) return null;
 
-    const role = state.getEffectiveRole(player.id);
-    const roleData = ROLES[role];
-    const team = roleData ? roleData.team : "village";
-
-    if (team === "werewolf") {
-      // Wolves vote to eliminate non-wolves
-      const nonWolves = targets.filter(t => {
-        const r = ROLES[state.getEffectiveRole(t.id)];
-        return r && r.team !== "werewolf";
-      });
-      if (nonWolves.length > 0) return this._pick(nonWolves).id;
-    } else if (role === "madman" || role === "fanatic" || role === "whisperMad" ||
-               role === "blackCat" || role === "sorcerer" || role === "wolfBoy") {
-      // Wolf-aligned village roles vote to eliminate village
-      const villagers = targets.filter(t => {
-        const r = ROLES[state.getEffectiveRole(t.id)];
-        return r && r.team === "village";
-      });
-      if (villagers.length > 0) return this._pick(villagers).id;
-    }
+    const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
+    const candidates = targets.filter(target => !allies.has(target.id));
+    if (candidates.length > 0) return this._pick(candidates).id;
     return this._pick(targets).id;
   }
 
@@ -344,11 +327,9 @@ class MockAI {
     if (ability === "mediumDive") return null;
 
     if (ability === "attack") {
-      const villagers = targets.filter(t => {
-        const r = ROLES[state.getEffectiveRole(t.id)];
-        return r && r.team === "village";
-      });
-      return villagers.length > 0 ? this._pick(villagers).id : this._pick(targets).id;
+      const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
+      const candidates = targets.filter(target => !allies.has(target.id));
+      return candidates.length > 0 ? this._pick(candidates).id : null;
     }
     if (ability === "guard") {
       const guardable = targets.filter(t => t.id !== state.lastGuardTarget);
