@@ -5,11 +5,11 @@
 const fs = require("fs");
 const files = [
   "src/data/roles.js", "src/data/players.js",
-  "src/game/state.js", "src/game/logic.js", "src/ai/mock.js"
+  "src/game/state.js", "src/game/logic.js", "src/ai/mock.js", "src/ai/openrouter.js"
 ];
 const combined = files.map(f => fs.readFileSync(f, "utf8")).join("\n")
   .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');  // Strip ES module export lines
-new Function(combined + "\n" + "Object.assign(globalThis, {ROLES, DEFAULT_PRESETS, AI_PLAYERS, GameState, GameLogic, MockAI, getCompositionText});")();
+new Function(combined + "\n" + "Object.assign(globalThis, {ROLES, DEFAULT_PRESETS, AI_PLAYERS, GameState, GameLogic, MockAI, OpenRouterAI, getCompositionText});")();
 
 let passed = 0;
 let failed = 0;
@@ -218,6 +218,45 @@ async function runTests() {
 
   const winResult = stateFlow.checkWinCondition();
   assert(winResult === null || typeof winResult === "string", "フロー: 勝敗判定が実行できる");
+
+  const knowledge = new GameState();
+  knowledge.initPlayers("知識範囲", 7);
+  const [wolf, otherWolf, madman, fanatic, villager, seer] = knowledge.players;
+  wolf.role = "werewolf";
+  otherWolf.role = "bigWolf";
+  madman.role = "madman";
+  fanatic.role = "fanatic";
+  villager.role = "villager";
+  seer.role = "seer";
+  knowledge.players[6].role = "villager";
+  const provider = new OpenRouterAI("fixture", "openai");
+  assert(!provider._buildPrompt(madman, knowledge, "投票").includes("人狼仲間:"), "狂人へ狼の正体を渡さない");
+  assert(knowledge.getKnownWerewolves(wolf.id).map(p => p.id).join() === otherWolf.id, "狼が知る仲間は襲撃役の仲間に限る");
+  assert(knowledge.getKnownWerewolves(fanatic.id).length === 2, "狂信者は狼を把握する");
+  const before = provider._buildPrompt(villager, knowledge, "投票");
+  [wolf.role, seer.role] = [seer.role, wolf.role];
+  assert(provider._buildPrompt(villager, knowledge, "投票") === before, "村人の入力は公開されていない役職変更に影響されない");
+
+  const fetchBefore = global.fetch;
+  const timeoutBefore = AbortSignal.timeout;
+  let signaled = false;
+  try {
+    AbortSignal.timeout = () => timeoutBefore(20);
+    global.fetch = (_url, { signal } = {}) => new Promise((_resolve, reject) => {
+      if (!signal) return setTimeout(() => reject(new Error("timeout signal missing")), 50);
+      const watchdog = setTimeout(() => reject(new Error("timeout did not abort")), 100);
+      signal.addEventListener("abort", () => {
+        clearTimeout(watchdog);
+        signaled = true;
+        reject(signal.reason);
+      }, { once: true });
+    });
+    const picked = await provider.getVote(madman, [villager], knowledge);
+    assert(signaled && picked === villager.id, "無応答APIを中断して合法な代替票を返す");
+  } finally {
+    global.fetch = fetchBefore;
+    AbortSignal.timeout = timeoutBefore;
+  }
 
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
