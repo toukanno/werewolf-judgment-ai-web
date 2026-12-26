@@ -146,6 +146,17 @@ class GameState {
     });
   }
 
+  getKnownWerewolves(playerId) {
+    const roleId = this.getEffectiveRole(playerId);
+    const role = ROLES[roleId];
+    const mayKnowWolves = role?.ability === 'attack' && role.team === 'werewolf';
+    if (!mayKnowWolves && roleId !== 'fanatic' && roleId !== 'whisperMad') return [];
+
+    return this.getAliveWerewolves().filter(player =>
+      player.id !== playerId && ROLES[this.getEffectiveRole(player.id)]?.ability === 'attack'
+    );
+  }
+
   getAliveWerewolfTeam() {
     return this.getAlive().filter(p => {
       const role = ROLES[this.getEffectiveRole(p.id)];
