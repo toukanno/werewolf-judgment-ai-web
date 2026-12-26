@@ -3,6 +3,8 @@
  * Supports Groq, OpenRouter, OpenAI via unified interface
  */
 
+const AI_REQUEST_TIMEOUT_MS = 5000;
+
 const AI_PROVIDER_CONFIGS = {
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
@@ -70,7 +72,8 @@ class OpenRouterAI {
     try {
       const cfg = AI_PROVIDER_CONFIGS[apiType] || AI_PROVIDER_CONFIGS.openrouter;
       const res = await fetch(cfg.testUrl, {
-        headers: cfg.headers(apiKey)
+        headers: cfg.headers(apiKey),
+        signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
       });
       if (!res.ok) {
         const body = await res.text().catch(() => "");
@@ -96,7 +99,12 @@ class OpenRouterAI {
 
     console.log(`[AI:${this.apiType}] request →`, this.model);
 
-    const res = await fetch(this.baseUrl, { method: "POST", headers, body });
+    const res = await fetch(this.baseUrl, {
+      method: "POST",
+      headers,
+      body,
+      signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
+    });
     if (!res.ok) {
       const errBody = await res.text().catch(() => "");
       const msg = `[AI:${this.apiType}] HTTP ${res.status}: ${errBody}`;
@@ -145,8 +153,8 @@ ${recentLog || "(まだ発言はありません)"}
 JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`;
 
     // Add role-specific context
-    if (effectiveRole === "werewolf" || role?.team === "werewolf") {
-      const allies = state.getAliveWerewolves().filter(p => p.id !== player.id).map(p => p.name).join("、");
+    const allies = state.getKnownWerewolves(player.id).map(p => p.name).join("、");
+    if (allies) {
       roleContext = `あなたは人狼ゲームのプレイヤーです。
 名前: ${player.name}
 役職: ${roleInfo}
