@@ -40,6 +40,22 @@ async function runTests() {
   assert(wolves === 2, "5人戦: 人狼陣営が2人");
   assert(seers === 1, "占い師が1人");
 
+  const legalityState = new GameState();
+  legalityState.initPlayers("対戦テスト", 7);
+  const [voter, dead, other] = legalityState.players;
+  legalityState.killPlayer(dead.id);
+  const legalityLogic = new GameLogic(legalityState, new MockAI());
+  assert(legalityLogic.tallyVotes({ [voter.id]: dead.id }) === null, "死亡者には投票できない");
+  assert(legalityLogic.tallyVotes({ [voter.id]: voter.id }) === null, "自己投票は無効");
+  assert(legalityLogic.tallyVotes({ [voter.id]: "unknown" }) === null, "不明な対象には投票できない");
+  assert(legalityLogic.tallyVotes({ [dead.id]: other.id }) === null, "死亡者の投票は無効");
+
+  legalityLogic.resolveNight({ guard: other.id });
+  legalityState.day++;
+  assert(legalityLogic.resolveNight({ guard: other.id }).guarded === null, "連夜の同一対象護衛は無効");
+  legalityState.day++;
+  assert(legalityLogic.resolveNight({ guard: other.id }).guarded === other.id, "護衛しなかった夜の後は同じ相手を護衛できる");
+
   // killPlayer テスト
   const victim = state.players[1];
   state.killPlayer(victim.id);
@@ -77,9 +93,10 @@ async function runTests() {
   const logic = new GameLogic(state4, mockAi);
 
   // 投票集計テスト
-  const votes = { p1: "ai_1", p2: "ai_1", p3: "ai_2", p4: "ai_1" };
+  const [first, second, third, fourth] = state4.players;
+  const votes = { [first.id]: second.id, [third.id]: second.id, [fourth.id]: first.id };
   const result = logic.tallyVotes(votes);
-  assert(result === "ai_1", "最多得票者が選ばれる");
+  assert(result === second.id, "最多得票者が選ばれる");
 
   // 夜アクションテスト
   const nightResult = logic.resolveNight({

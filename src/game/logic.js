@@ -13,9 +13,11 @@ class GameLogic {
    * Tally votes with mayor's double vote
    */
   tallyVotes(votes) {
-    const counts = {};
+    const counts = Object.create(null);
+    const aliveIds = new Set(this.state.getAlive().map(player => player.id));
 
     for (const [voterId, targetId] of Object.entries(votes)) {
+      if (voterId === targetId || !aliveIds.has(voterId) || !aliveIds.has(targetId)) continue;
       const role = ROLES[this.state.getEffectiveRole(voterId)];
 
       // Mayor gets double vote
@@ -24,7 +26,10 @@ class GameLogic {
     }
 
     const values = Object.values(counts);
-    if (values.length === 0) return null;
+    if (values.length === 0) {
+      this.state.executedToday = null;
+      return null;
+    }
 
     const maxVotes = Math.max(...values);
     const candidates = Object.keys(counts).filter(id => counts[id] === maxVotes);
@@ -119,11 +124,12 @@ class GameLogic {
     };
 
     // 1. Guard (knight)
-    if (actions.guard) {
+    if (actions.guard && actions.guard !== this.state.lastGuardTarget
+        && this.state.getPlayerById(actions.guard)?.isAlive) {
       result.guarded = actions.guard;
-      this.state.lastGuardTarget = actions.guard;
       result.events.push({ type: 'guard', target: actions.guard });
     }
+    this.state.lastGuardTarget = result.guarded;
 
     // 2. Trap (trapper)
     if (actions.trap) {
@@ -405,8 +411,19 @@ class GameLogic {
    * Get AI night action
    */
   async getAiNightAction(player) {
-    const alive = this.state.getAlive().filter(p => p.id !== player.id);
-    return await this.ai.getNightAction(player, alive, this.state);
+    if (!this.state.getPlayerById(player.id)?.isAlive) return null;
+
+    const role = ROLES[this.state.getEffectiveRole(player.id)];
+    if (!role?.nightAction) return null;
+
+    const targets = this.state.getAlive().filter(target =>
+      target.id !== player.id
+      && (role.ability !== 'guard' || target.id !== this.state.lastGuardTarget)
+    );
+    if (targets.length === 0) return null;
+
+    const targetId = await this.ai.getNightAction(player, targets, this.state);
+    return targets.some(target => target.id === targetId) ? targetId : null;
   }
 
   /**
