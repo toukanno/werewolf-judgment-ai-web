@@ -364,6 +364,54 @@ async function runTests() {
 
   await testRoomRules();
 
+  console.log("\n=== 治療・祝福・告知テスト ===");
+
+  const mkState = () => {
+    const s = new GameState();
+    s.players = [
+      { id: "w", name: "W", role: "werewolf", isAlive: true, isHuman: false },
+      { id: "v", name: "V", role: "villager", isAlive: true, isHuman: true },
+      { id: "d", name: "D", role: "doctor", isAlive: true, isHuman: false },
+      { id: "p", name: "P", role: "priest", isAlive: true, isHuman: false },
+      { id: "n", name: "N", role: "noble", isAlive: true, isHuman: false },
+      { id: "s", name: "S", role: "slave", isAlive: true, isHuman: false },
+      { id: "c", name: "C", role: "nekomata", isAlive: true, isHuman: false },
+    ];
+    s.day = 2;
+    return s;
+  };
+
+  // Heal blocks attack
+  const sHeal = mkState();
+  const rHeal = new GameLogic(sHeal, new MockAI()).resolveNight({ heal: "v", attack: "v" });
+  assert(sHeal.getPlayerById("v").isAlive && rHeal.killed.length === 0, "治療対象への襲撃は失敗する");
+
+  // Bless blocks attack and is consumed once
+  const sBless = mkState();
+  const logicBless = new GameLogic(sBless, new MockAI());
+  const rBless = logicBless.resolveNight({ bless: "v", attack: "v" });
+  assert(sBless.getPlayerById("v").isAlive && rBless.killed.length === 0, "祝福対象への襲撃は失敗する");
+  assert(sBless.priestUsed === true, "祝福は一度だけ消費される");
+  sBless.day = 3;
+  const rBless2 = logicBless.resolveNight({ bless: "v", attack: "v" });
+  assert(!sBless.getPlayerById("v").isAlive && rBless2.killed.includes("v"), "2回目の祝福は効かず襲撃成功");
+
+  // Consecutive heal death is announced via killed
+  const sOver = mkState();
+  sOver.healTargets = { v: 1 };
+  const rOver = new GameLogic(sOver, new MockAI()).resolveNight({ heal: "v" });
+  assert(!sOver.getPlayerById("v").isAlive && rOver.killed.includes("v"), "連続治療の死亡が killed に含まれる");
+
+  // Slave substitute death is announced via killed
+  const sSlave = mkState();
+  const rSlave = new GameLogic(sSlave, new MockAI()).resolveNight({ attack: "n" });
+  assert(sSlave.getPlayerById("n").isAlive && !sSlave.getPlayerById("s").isAlive && rSlave.killed.includes("s"), "奴隷の身代わり死が killed に含まれる");
+
+  // Nekomata retaliation death is announced via killed
+  const sCat = mkState();
+  const rCat = new GameLogic(sCat, new MockAI()).resolveNight({ attack: "c" });
+  assert(rCat.killed.includes("c") && rCat.killed.includes("w"), "猫又の反撃死が killed に含まれる");
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);

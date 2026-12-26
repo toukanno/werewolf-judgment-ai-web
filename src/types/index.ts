@@ -56,6 +56,7 @@ export interface NightResult {
   guarded: string | null;
   trapped: string | null;
   healed: string[];
+  blessed: string | null;
   divineResult: string | null;
   divineTarget: string | null;
   sageResult: string | null;
