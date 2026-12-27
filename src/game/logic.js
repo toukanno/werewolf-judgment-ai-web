@@ -140,6 +140,8 @@ class GameLogic {
       mediumResult: null,
       events: []
     };
+    // 蘇生対象にしない夜の死亡。朝の告知に含めるため、魔女の処理後に killed へ追加する。
+    const lateDeaths = [];
 
     // 1. Guard (knight)
     if (actions.guard && (this.state.rules.allowConsecutiveGuard || actions.guard !== this.state.lastGuardTarget)
@@ -210,6 +212,7 @@ class GameLogic {
         // Fox dies if divined
         if (this.state.getEffectiveRole(actions.divine) === 'fox') {
           this.state.foxAlive = false;
+          if (target.isAlive) lateDeaths.push(actions.divine);
           this.state.killPlayer(actions.divine, 'divined');
           result.events.push({ type: 'fox_death', target: actions.divine });
         }
@@ -293,6 +296,7 @@ class GameLogic {
     if (actions.witchPoison && this.state.witchPotions.poison && this.state.day >= 2) {
       const targetId = actions.witchPoison;
       this.state.witchPotions.poison = false;
+      if (this.state.getPlayerById(targetId)?.isAlive) lateDeaths.push(targetId);
       this.state.killPlayer(targetId, 'witch_poison');
       result.events.push({ type: 'witch_poison', target: targetId });
     }
@@ -304,10 +308,13 @@ class GameLogic {
         const fugitive = this.state.players.find(p => this.state.getEffectiveRole(p.id) === 'fugitive' && p.isAlive);
         if (fugitive) {
           this.state.killPlayer(fugitive.id, 'flee');
+          lateDeaths.push(fugitive.id);
           result.events.push({ type: 'flee_death', target: fugitive.id });
         }
       }
     }
+
+    result.killed.push(...lateDeaths);
 
     // 14. Gift (santa) - handled separately, just log
     if (actions.gift) {
