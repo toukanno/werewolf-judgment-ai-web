@@ -335,7 +335,7 @@ class MockAI {
       const guardable = targets.filter(t => state.rules.allowConsecutiveGuard || t.id !== state.lastGuardTarget);
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
-    if (ability === "divine" || ability === "sageDiv" || ability === "fakeDivine" || ability === "weakDivine") {
+    if (ability === "divine" || ability === "sageDiv" || ability === "fakeDivine" || ability === "weakDivine" || ability === "investigate" || ability === "paladinCheck") {
       const unscanned = targets.filter(t => !state.divinedPlayers[t.id]);
       return unscanned.length > 0 ? this._pick(unscanned).id : this._pick(targets).id;
     }

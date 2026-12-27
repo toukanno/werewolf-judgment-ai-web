@@ -61,6 +61,10 @@ export interface NightResult {
   divineTarget: string | null;
   sageResult: string | null;
   sageTarget: string | null;
+  investigateResult: string | null;
+  investigateTarget: string | null;
+  paladinResult: string | null;
+  paladinTarget: string | null;
   mediumResult: { playerId: string; name: string; result: string } | null;
   events: NightEvent[];
 }

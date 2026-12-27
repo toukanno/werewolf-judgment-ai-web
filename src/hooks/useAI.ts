@@ -144,6 +144,8 @@ export function useAI({
           else if (ability === 'gift') actions.gift = targetId;
           else if (ability === 'fakeDivine') actions.fakeDivine = targetId;
           else if (ability === 'weakDivine') actions.weakDivine = targetId;
+          else if (ability === 'investigate') actions.investigate = targetId;
+          else if (ability === 'paladinCheck') actions.paladinCheck = targetId;
         }
       } catch (e) {
         console.error('AI night action error:', e);
