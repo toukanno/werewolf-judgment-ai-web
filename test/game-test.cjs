@@ -412,6 +412,42 @@ async function runTests() {
   const rCat = new GameLogic(sCat, new MockAI()).resolveNight({ attack: "c" });
   assert(rCat.killed.includes("c") && rCat.killed.includes("w"), "猫又の反撃死が killed に含まれる");
 
+  console.log("\n=== 名探偵・聖騎士テスト ===");
+
+  const mkInfoState = () => {
+    const s = new GameState();
+    s.players = [
+      { id: "w", name: "W", role: "werewolf", isAlive: true, isHuman: false },
+      { id: "v", name: "V", role: "villager", isAlive: true, isHuman: true },
+      { id: "det", name: "DET", role: "detective", isAlive: true, isHuman: false },
+      { id: "pal", name: "PAL", role: "paladin", isAlive: true, isHuman: false },
+      { id: "fox", name: "FOX", role: "fox", isAlive: true, isHuman: false },
+    ];
+    s.day = 2;
+    return s;
+  };
+
+  // Detective learns the exact role
+  const sDet = mkInfoState();
+  const rDet = new GameLogic(sDet, new MockAI()).resolveNight({ investigate: "w" });
+  assert(rDet.investigateTarget === "w" && rDet.investigateResult === "werewolf", "名探偵は対象の正確な役職を知る");
+
+  // Paladin learns werewolf-team membership (fox is not werewolf team)
+  const sPal = mkInfoState();
+  const rPal = new GameLogic(sPal, new MockAI()).resolveNight({ paladinCheck: "w" });
+  assert(rPal.paladinTarget === "w" && rPal.paladinResult === "werewolf", "聖騎士は人狼陣営を判定できる");
+  const sPal2 = mkInfoState();
+  const rPal2 = new GameLogic(sPal2, new MockAI()).resolveNight({ paladinCheck: "fox" });
+  assert(rPal2.paladinResult === "village", "聖騎士判定で妖狐は人狼陣営ではない");
+
+  // AI night actions are generated for both roles
+  const sAi = mkInfoState();
+  const logicAi = new GameLogic(sAi, new MockAI());
+  const detTarget = await logicAi.getAiNightAction(sAi.getPlayerById("det"));
+  const palTarget = await logicAi.getAiNightAction(sAi.getPlayerById("pal"));
+  assert(detTarget !== null && detTarget !== "det", "AI名探偵の夜行動が生成される");
+  assert(palTarget !== null && palTarget !== "pal", "AI聖騎士の夜行動が生成される");
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);

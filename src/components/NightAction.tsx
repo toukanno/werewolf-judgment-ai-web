@@ -31,6 +31,8 @@ export function NightAction({ role, targets, selectedId, onSelect, onConfirm, di
     if (ability === 'trap') return '罠を仕掛ける先を選んでください';
     if (ability === 'heal') return '治療する相手を選んでください';
     if (ability === 'sageDiv') return '調査先を選んでください';
+    if (ability === 'investigate') return '調査先を選んでください';
+    if (ability === 'paladinCheck') return '判定先を選んでください';
     return `${roleData.name}の行動先を選んでください`;
   };
 

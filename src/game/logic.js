@@ -133,6 +133,10 @@ class GameLogic {
       divineTarget: null,
       sageResult: null,
       sageTarget: null,
+      investigateResult: null,
+      investigateTarget: null,
+      paladinResult: null,
+      paladinTarget: null,
       mediumResult: null,
       events: []
     };
@@ -245,6 +249,26 @@ class GameLogic {
       const target = this.state.getPlayerById(actions.sorcery);
       if (target) {
         result.events.push({ type: 'sorcery', target: actions.sorcery, result: this.state.getEffectiveRole(actions.sorcery) });
+      }
+    }
+
+    // 10b. Investigate (detective - exact role, like sage divine)
+    if (actions.investigate) {
+      const target = this.state.getPlayerById(actions.investigate);
+      if (target) {
+        result.investigateTarget = actions.investigate;
+        result.investigateResult = this.state.getEffectiveRole(actions.investigate);
+        result.events.push({ type: 'investigate', target: actions.investigate, result: result.investigateResult });
+      }
+    }
+
+    // 10c. Paladin check (werewolf team or not; framing does not apply)
+    if (actions.paladinCheck) {
+      const target = this.state.getPlayerById(actions.paladinCheck);
+      if (target) {
+        result.paladinTarget = actions.paladinCheck;
+        result.paladinResult = this.state.isWerewolf(actions.paladinCheck) ? "werewolf" : "village";
+        result.events.push({ type: 'paladinCheck', target: actions.paladinCheck, result: result.paladinResult });
       }
     }
 

@@ -271,6 +271,8 @@ export function GameScreen({ game, onGameEnd }: Props) {
         else if (ability === 'trap') actions.trap = nightTarget;
         else if (ability === 'heal') actions.heal = nightTarget;
         else if (ability === 'bless') actions.bless = nightTarget;
+        else if (ability === 'investigate') actions.investigate = nightTarget;
+        else if (ability === 'paladinCheck') actions.paladinCheck = nightTarget;
       }
 
       const result = gameLogic.resolveNight(actions);
@@ -285,6 +287,17 @@ export function GameScreen({ game, onGameEnd }: Props) {
         const targetPlayer = gameState.getPlayerById(result.sageTarget);
         const targetRole = ROLES[result.sageResult];
         addSystemMessage(`調査結果: ${targetPlayer?.name || '???'}の役職は【${targetRole?.name || '???'}】`);
+      }
+
+      if (h.isAlive && result.investigateTarget && humanRole?.ability === 'investigate') {
+        const targetPlayer = gameState.getPlayerById(result.investigateTarget);
+        const targetRole = ROLES[result.investigateResult];
+        addSystemMessage(`調査結果: ${targetPlayer?.name || '???'}の役職は【${targetRole?.name || '???'}】`);
+      }
+
+      if (h.isAlive && result.paladinTarget && humanRole?.ability === 'paladinCheck') {
+        const targetPlayer = gameState.getPlayerById(result.paladinTarget);
+        addSystemMessage(`聖騎士の判定: ${targetPlayer?.name || '???'}は【${result.paladinResult === 'werewolf' ? '人狼陣営' : '人狼陣営ではない'}】`);
       }
 
       if (h.isAlive && result.mediumResult && humanRole?.ability === 'mediumDive') {
