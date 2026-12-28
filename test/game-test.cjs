@@ -448,6 +448,23 @@ async function runTests() {
   assert(detTarget !== null && detTarget !== "det", "AI名探偵の夜行動が生成される");
   assert(palTarget !== null && palTarget !== "pal", "AI聖騎士の夜行動が生成される");
 
+  // Fox / flee / poison deaths are announced via killed
+  const mkLate = () => {
+    const s = new GameState();
+    s.players = [["w", "werewolf"], ["f", "fox"], ["u", "fugitive"], ["v", "villager"]]
+      .map(([id, role]) => ({ id, name: id, role, isAlive: true, isHuman: false }));
+    s.day = 2;
+    return s;
+  };
+  for (const [label, actions, dead] of [
+    ["占いによる妖狐の死亡", { divine: "f" }, "f"],
+    ["逃亡失敗の死亡", { flee: "w" }, "u"],
+    ["魔女の毒による死亡", { witchPoison: "v" }, "v"],
+  ]) {
+    const r = new GameLogic(mkLate(), new MockAI()).resolveNight(actions);
+    assert(r.killed.length === 1 && r.killed[0] === dead, label + "が killed に含まれる");
+  }
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
