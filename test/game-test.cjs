@@ -465,6 +465,16 @@ async function runTests() {
     assert(r.killed.length === 1 && r.killed[0] === dead, label + "が killed に含まれる");
   }
 
+  // 連鎖死も告知に含める
+  const bond = mkLate();
+  bond.players.push({ id: "i", name: "i", role: "immoralist", isAlive: true, isHuman: false });
+  const bondResult = new GameLogic(bond, new MockAI()).resolveNight({ divine: "f" });
+  assert(bondResult.killed.join() === "f,i", "妖狐を追う背徳者の死亡が killed に含まれる");
+  const pair = mkLate();
+  pair.loversIds = ["v", "u"];
+  const pairResult = new GameLogic(pair, new MockAI()).resolveNight({ attack: "v" });
+  assert(pairResult.killed.join() === "v,u", "襲撃された恋人の後追いが killed に含まれる");
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
