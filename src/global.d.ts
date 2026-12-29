@@ -12,6 +12,7 @@ declare module '*.js' {
   export const DEFAULT_PRESETS: Record<number, any>;
   export const COMPOSITIONS: Record<number, any>;
   export const AI_PLAYERS: any[];
+  export const NIGHT_ABILITIES: ReadonlySet<string>;
   export const AI_PROVIDER_CONFIGS: Record<string, any>;
   export function getTeamLabel(team: string): string;
   export function getCompositionText(composition: Record<string, number>): string;

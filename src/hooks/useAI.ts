@@ -109,7 +109,8 @@ export function useAI({
       }
 
       const eligible: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
-      const selected = eligible.find(target => target.id === choice) ?? eligible[0];
+      const selected = eligible.find(target => target.id === choice)
+        ?? eligible[Math.floor(Math.random() * eligible.length)];
       if (selected) votes[player.id] = selected.id;
     }
 
@@ -129,24 +130,7 @@ export function useAI({
 
       try {
         const targetId = await gameLogic.getAiNightAction(player);
-        if (targetId) {
-          const ability = role.ability;
-          if (ability === 'attack') actions.attack = targetId;
-          else if (ability === 'guard') actions.guard = targetId;
-          else if (ability === 'divine') actions.divine = targetId;
-          else if (ability === 'sageDiv') actions.sageDiv = targetId;
-          else if (ability === 'trap') actions.trap = targetId;
-          else if (ability === 'heal') actions.heal = targetId;
-          else if (ability === 'bless') actions.bless = targetId;
-          else if (ability === 'sorcery') actions.sorcery = targetId;
-          else if (ability === 'frame') actions.frame = targetId;
-          else if (ability === 'flee') actions.flee = targetId;
-          else if (ability === 'gift') actions.gift = targetId;
-          else if (ability === 'fakeDivine') actions.fakeDivine = targetId;
-          else if (ability === 'weakDivine') actions.weakDivine = targetId;
-          else if (ability === 'investigate') actions.investigate = targetId;
-          else if (ability === 'paladinCheck') actions.paladinCheck = targetId;
-        }
+        if (targetId) actions[role.ability] = targetId;
       } catch (e) {
         console.error('AI night action error:', e);
       }
