@@ -123,6 +123,59 @@ async function testRoomRules() {
   }
 }
 
+async function testOnlineAi() {
+  console.log("\n=== オンラインAIの接続テスト ===");
+
+  const realFetch = global.fetch;
+  const realError = console.error;
+  const state = new GameState();
+  state.initPlayers("接続", 5);
+  const voter = state.players[1];
+  const targets = state.getAlive().filter(p => p.id !== voter.id);
+  const respond = (status, body) => { global.fetch = async () => new Response(JSON.stringify(body), { status }); };
+  console.error = () => {};
+  try {
+    let sent;
+    global.fetch = async (_url, { body }) => {
+      sent = JSON.parse(body);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ target: targets[1].name }) } }] });
+    };
+    const reasons = [];
+    const groq = new OpenRouterAI("fixture", "groq");
+    groq.onFailure = reason => reasons.push(reason);
+    const picked = await groq.getVote(voter, targets, state);
+    assert(picked === targets[1].id && reasons.length === 0, "Groqの返事を投票に使い、失敗を知らせない");
+    assert(sent.model === "openai/gpt-oss-120b", "Groqは提供中のモデルを使う");
+    assert(sent.response_format.type === "json_object" && sent.max_completion_tokens > 300 && !("max_tokens" in sent),
+      "Groqの推論モデルに合わせた形で送る");
+
+    for (const [status, body, expected] of [
+      [401, { error: "invalid" }, "APIキーが使えない"],
+      [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],
+      [404, { error: { code: "model_not_found" } }, "オンラインAIのモデルが使えない"],
+      [400, { error: { code: "model_decommissioned" } }, "オンラインAIのモデルが使えない"],
+      [500, {}, "オンラインAIにつながらない"],
+    ]) {
+      reasons.length = 0;
+      respond(status, body);
+      const vote = await groq.getVote(voter, targets, state);
+      assert(reasons.join() === expected && targets.some(p => p.id === vote), `HTTP ${status}: 「${expected}」と知らせて代わりに投票する`);
+    }
+
+    respond(200, { data: [{ id: "openai/gpt-oss-120b" }] });
+    assert(await OpenRouterAI.testConnection("fixture", "groq") === "ok", "対戦に使うモデルがあれば接続成功");
+    respond(200, { data: [{ id: "別のモデル" }] });
+    assert(await OpenRouterAI.testConnection("fixture", "groq") === "model-unavailable", "モデルが無ければ接続成功と出さない");
+    respond(200, { data: [{ id: "別のモデル" }], has_more: true });
+    assert(await OpenRouterAI.testConnection("fixture", "anthropic") === "ok", "モデル一覧に続きがあるときは終了と決めつけない");
+    respond(401, {});
+    assert(await OpenRouterAI.testConnection("fixture", "groq") === "failed", "キーが無効なら接続失敗");
+  } finally {
+    global.fetch = realFetch;
+    console.error = realError;
+  }
+}
+
 async function runTests() {
   console.log("=== GameState テスト ===");
 
@@ -363,6 +416,7 @@ async function runTests() {
   }
 
   await testRoomRules();
+  await testOnlineAi();
 
   console.log("\n=== 治療・祝福・告知テスト ===");
 

@@ -79,7 +79,8 @@ declare module '*.js' {
   }
   export class OpenRouterAI {
     constructor(apiKey: string, apiType?: string);
-    static testConnection(apiKey: string, apiType?: string): Promise<boolean>;
+    static testConnection(apiKey: string, apiType?: string): Promise<'ok' | 'failed' | 'model-unavailable'>;
+    onFailure?: ((reason: string) => void) | null;
     getStatement(player: any, state: any): Promise<string>;
     getVote(player: any, targets: any[], state: any): Promise<string>;
     getReaction(player: any, humanMessage: string, state: any): Promise<string>;

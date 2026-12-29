@@ -37,7 +37,7 @@ export function GuideScreen({ onBack }: Props) {
             <span className="step-num">4</span>
             <span className="step-text">生成されたキー（gsk_...で始まる文字列）をコピーして、ゲームの設定画面のAPIキー欄に貼り付けます。</span>
           </div>
-          <div className="guide-highlight">Groqは完全無料で、クレジットカード登録不要です。レート制限はありますが、通常のゲームプレイには十分です。</div>
+          <div className="guide-highlight">Groqは完全無料で、クレジットカード登録不要です。1分・1日に使える回数に上限があり、超えた分はオフラインAIが代わりに進めます。</div>
         </section>
 
         <section className="guide-section">

@@ -68,8 +68,10 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
     try {
       // @ts-ignore
       const { OpenRouterAI } = await import('../ai/openrouter.js');
-      const ok = await OpenRouterAI.testConnection(apiKey, apiProvider);
-      setTestStatus(ok ? '✓ 接続成功' : '✗ 接続失敗');
+      const result = await OpenRouterAI.testConnection(apiKey, apiProvider);
+      setTestStatus(result === 'ok' ? '✓ 接続成功'
+        : result === 'model-unavailable' ? '✗ キーは使えますが、対戦に使うモデルが提供されていません'
+        : '✗ 接続失敗');
     } catch {
       setTestStatus('✗ エラー');
     }
