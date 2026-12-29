@@ -55,6 +55,13 @@ const AI_PROVIDER_CONFIGS = {
   }
 };
 
+/** AIが答えた名前を候補の一人に対応させる。読み取れない答えは例外にし、呼び出し側で代わりのAIに選ばせる。 */
+function resolveTarget(targets, name) {
+  const matches = targets.filter(target => target.name === name);
+  if (matches.length !== 1) throw new Error(`[AI] 対象を特定できません: ${JSON.stringify(name)}`);
+  return matches[0].id;
+}
+
 class OpenRouterAI {
   constructor(apiKey, apiType = "openrouter") {
     this.apiKey = apiKey;
@@ -230,11 +237,7 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
       const raw = await this._request([{ role: "user", content: prompt }]);
       const parsed = JSON.parse(raw);
 
-      if (parsed.target) {
-        const target = targets.find(t => t.name === parsed.target);
-        return target ? target.id : targets[0].id;
-      }
-      return targets[0].id;
+      return resolveTarget(targets, parsed.target);
     } catch (error) {
       console.error("OpenRouter getVote error:", error);
       const mock = new MockAI();
@@ -298,11 +301,7 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
       const raw = await this._request([{ role: "user", content: prompt }]);
       const parsed = JSON.parse(raw);
 
-      if (parsed.target) {
-        const target = availableTargets.find(p => p.name === parsed.target);
-        return target ? target.id : availableTargets[0].id;
-      }
-      return availableTargets[0].id;
+      return resolveTarget(availableTargets, parsed.target);
     } catch (error) {
       console.error("OpenRouter getNightAction error:", error);
       const mock = new MockAI();
