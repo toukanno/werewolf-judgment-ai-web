@@ -356,6 +356,14 @@ class GameState {
     return null;
   }
 
+  /** 夜の結果を適用し終えたあとに呼ぶ。翌日の昼に進めてから保存し、同じ夜をやり直せないようにする。 */
+  startNextDay() {
+    this.day += 1;
+    this.phase = 'day';
+    this.executedToday = null;
+    this.save();
+  }
+
   // localStorage persistence
   static SAVE_KEY = "werewolf_game_save";
   static SAVE_VERSION = 3;

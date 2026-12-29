@@ -56,6 +56,7 @@ declare module '*.js' {
     addLog(type: string, content: string, sender: string | null, publicContent?: string | null): void;
     getPublicLog(): { sender: string | null; content: string }[];
     checkWinCondition(): string | null;
+    startNextDay(): void;
     save(): void;
     load(): boolean;
     clearSave(): void;

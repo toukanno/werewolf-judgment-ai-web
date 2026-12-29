@@ -149,8 +149,9 @@ export function GameScreen({ game, onGameEnd }: Props) {
   }, [gameState, addMessage]);
 
   const handleAdvanceToVote = useCallback(() => {
+    if (gameState?.phase !== 'day') return;
     aiRef.current.cancel();
-    if (gameState) gameState.phase = 'vote';
+    gameState.phase = 'vote';
     setPhase('vote');
     setVoteTarget(null);
     setRunoffIds(null);
@@ -316,20 +317,17 @@ export function GameScreen({ game, onGameEnd }: Props) {
         addSystemMessage('昨晩は誰も襲撃されませんでした');
       }
 
-      gameState.save();
-
       const winner = gameState.checkWinCondition();
       if (winner) {
         setGameOver(winner);
+        gameState.save();
         setTimeout(onGameEnd, 1500);
         setIsProcessing(false);
         return;
       }
 
       // Advance to next day
-      gameState.day += 1;
-      gameState.phase = 'day';
-      gameState.executedToday = null;
+      gameState.startNextDay();
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
@@ -337,9 +335,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
     } catch (e) {
       console.error('Night error:', e);
       addSystemMessage('夜フェーズでエラーが発生しました。次の日に進みます。');
-      gameState.day += 1;
-      gameState.phase = 'day';
-      gameState.executedToday = null;
+      gameState.startNextDay();
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
