@@ -6,6 +6,19 @@ import { useAI } from '../src/hooks/useAI.ts';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+function mountWith(gameLogic, alive) {
+  let ai;
+  renderToString(createElement(() => {
+    ai = useAI({
+      gameState: { getAlive: () => alive, getEffectiveRole: id => (id === 'w' ? 'werewolf' : 'seer') },
+      gameLogic,
+      addMessage: () => {}, setAiSpeaking: () => {}, setSpeakerIndex: () => {}, addSystemMessage: () => {},
+    });
+    return null;
+  }));
+  return ai;
+}
+
 function mount() {
   const messages = [];
   const speaking = [];
@@ -57,4 +70,34 @@ function mount() {
   assert.deepEqual(messages, ['朝の発言']);
 }
 
+{
+  const alive = ['a', 'b', 'w'].map(id => ({ id, name: id, isHuman: false }));
+  const asked = [];
+  const ai = mountWith({
+    ai: {
+      getVote: async p => {
+        asked.push(p.id);
+        if (p.id === 'b') throw new Error('接続失敗');
+        return p.id === 'a' ? 'w' : 'a';
+      },
+    },
+    getVoteTargets: voter => alive.filter(p => p.id !== voter),
+    getAiNightAction: async p => {
+      if (p.id === 'a') throw new Error('接続失敗');
+      return 'b';
+    },
+  }, alive);
+  const logError = console.error;
+  console.error = () => {};
+  const votes = await ai.getAiVotes(null);
+  const night = await ai.getAiNightActions();
+  console.error = logError;
+  assert.equal(votes.a, 'w');
+  assert.equal(votes.w, 'a');
+  assert.ok(['a', 'w'].includes(votes.b), '失敗したAIも合法な一票を持つ');
+  assert.deepEqual(asked, ['a', 'b', 'w'], '一人に一回だけ聞く');
+  assert.equal(night.attack, 'b', '一人の失敗で、ほかのAIの夜行動は消えない');
+}
+
+console.log('✓ #53 #57 #81 一人のAIが失敗しても、全員の票と行動がそろう');
 console.log('✓ #65 #71 #84 遅れて届いた発言は次の日や次の村に混ざらない');
