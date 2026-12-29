@@ -33,6 +33,7 @@ export interface TeamInfo {
 export interface LogEntry {
   type: string;
   content: string;
+  publicContent: string | null;
   sender: string | null;
   day: number;
   phase: string;

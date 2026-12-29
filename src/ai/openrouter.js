@@ -137,7 +137,7 @@ class OpenRouterAI {
    */
   _buildPrompt(player, state, task) {
     const alive = state.getAlive().map(p => p.name).join("、");
-    const recentLog = state.log.slice(-20).map(l => {
+    const recentLog = state.getPublicLog().slice(-20).map(l => {
       const sender = l.sender || "システム";
       return `${sender}: ${l.content}`;
     }).join("\n");
