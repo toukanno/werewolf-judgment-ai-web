@@ -1,4 +1,5 @@
 import { Portrait } from "./Portrait";
+import { useLayoutEffect, useRef } from 'react';
 // @ts-ignore
 import { ROLES, TEAM_INFO } from '../data/roles.js';
 
@@ -10,6 +11,12 @@ interface Props {
 
 export function RoleReveal({ roleId, allowConsecutiveGuard, onClose }: Props) {
   const role = ROLES[roleId];
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => modal?.close();
+  }, []);
   if (!role) return null;
 
   const teamInfo = TEAM_INFO[role.team];
@@ -18,10 +25,11 @@ export function RoleReveal({ roleId, allowConsecutiveGuard, onClose }: Props) {
     : role.description;
 
   return (
-    <div className="role-overlay active" onClick={onClose}>
-      <div className="role-reveal-card" onClick={e => e.stopPropagation()}>
+    <dialog className="role-reveal-card" ref={dialog} aria-labelledby="reveal-title"
+      onCancel={onClose} onClick={e => { if (e.target === dialog.current) onClose(); }}>
+      <div>
         <div className="reveal-header">
-          <h2>あなたの役職</h2>
+          <h2 id="reveal-title">あなたの役職</h2>
         </div>
         <div className="reveal-body">
           <Portrait id="human" className="role-portrait" />
@@ -37,6 +45,6 @@ export function RoleReveal({ roleId, allowConsecutiveGuard, onClose }: Props) {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

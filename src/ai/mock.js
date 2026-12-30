@@ -101,8 +101,8 @@ class MockAI {
     // Seer CO and report
     this.seerStatements = {
       co: [
-        "占いCOします！{target}さんを占った結果、【{result}】でした！",
-        "占い師です。昨晩{target}さんを占いました。結果は【{result}】です。",
+        "{target}さんを占った結果、【{result}】でした！",
+        "昨晩{target}さんを占いました。結果は【{result}】です。",
       ],
       general: [
         "占い結果を報告します。{target}さんは【{result}】でした。",
@@ -196,7 +196,12 @@ class MockAI {
     const team = roleData ? roleData.team : "village";
     const isDay1 = state.day === 1;
     const alive = state.getAlive();
-    const target = this._randomTarget(alive, player.id);
+    // 陣営や現在の役職から逆算せず、本人が前夜に受け取った判定だけを報告する。
+    const eventType = role === "medium" ? "medium" : roleData?.ability;
+    const reading = Object.values(player.readings || {}).find(entry =>
+      entry?.day === state.day - 1 && entry.type === eventType);
+    const examined = reading && state.getPlayerById(reading.target);
+    const target = examined || this._randomTarget(alive, player.id);
     const targetName = target ? target.name : "誰か";
 
     let text;
@@ -204,24 +209,20 @@ class MockAI {
     if (isDay1) {
       const styleIntros = this.intros[player.style] || this.intros.cautious;
       text = this._pick(styleIntros);
-    } else if (role === "seer" || role === "sage" || role === "fakeSeer") {
+    } else if (examined && (role === "seer" || role === "fakeSeer")) {
       if (state.day === 2) {
         // CO on day 2
         text = `【占い師CO】${this._pick(this.seerStatements.co)}`;
       } else {
         text = this._pick(this.seerStatements.general);
       }
-      const divineResult = Math.random() > 0.6 ? "人狼" : "村人";
-      text = text.replace("{result}", divineResult);
-    } else if (role === "medium") {
-      if (state.mediumResults && state.mediumResults.length > 0) {
-        const prefix = state.day === 2 ? "【霊能者CO】" : "";
-        text = prefix + this._pick(this.mediumStatements);
-        const lastResult = state.mediumResults[state.mediumResults.length - 1];
-        text = text.replace("{result}", lastResult.result === "werewolf" ? "人狼" : "村人");
-      } else {
-        text = this._pick(this.villageStatements);
-      }
+      text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
+    } else if (examined && role === "sage" && ROLES[reading.result]) {
+      text = `【賢者CO】昨晩調べた{target}さんの役職は【${ROLES[reading.result].name}】です。`;
+    } else if (examined && role === "medium") {
+      const prefix = state.day === 2 ? "【霊能者CO】" : "";
+      text = prefix + this._pick(this.mediumStatements);
+      text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
     } else if (role === "knight" || role === "trapper" || role === "doctor") {
       text = Math.random() > 0.5 ? this._pick(this.knightStatements) : this._pick(this.villageStatements);
     } else if (role === "baker") {
@@ -240,7 +241,7 @@ class MockAI {
       text = this._pick(this.villageStatements);
     }
 
-    text = text.replace(/{target}/g, targetName);
+    text = text.replace(/{target}/g, () => targetName);
 
     // Apply style modifier occasionally
     if (!isDay1 && Math.random() > 0.6) {
@@ -257,6 +258,15 @@ class MockAI {
     await new Promise(r => setTimeout(r, 200 + Math.random() * 400));
 
     if (!targets || targets.length === 0) return null;
+
+    // 決選投票でも候補の範囲を守り、本人が黒と判定した相手を優先する。
+    if (state.getEffectiveRole(player.id) === 'seer') {
+      const suspects = targets.filter(target => {
+        const reading = player.readings?.[target.id];
+        return reading?.type === 'divine' && reading.result === 'werewolf';
+      });
+      if (suspects.length > 0) return this._pick(suspects).id;
+    }
 
     const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
     const candidates = targets.filter(target => !allies.has(target.id));
@@ -335,9 +345,9 @@ class MockAI {
       const guardable = targets.filter(t => state.rules.allowConsecutiveGuard || t.id !== state.lastGuardTarget);
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
-    // divinedPlayers は占い師だけが知る結果なので、ほかの調査役の選択には使わない
+    // 前任者や同じ役職の別人が調べた相手は、本人にとっては未調査。
     if (ability === "divine") {
-      const unscanned = targets.filter(t => !state.divinedPlayers[t.id]);
+      const unscanned = targets.filter(t => player.readings?.[t.id]?.type !== 'divine');
       return unscanned.length > 0 ? this._pick(unscanned).id : this._pick(targets).id;
     }
     if (ability === "trap") {

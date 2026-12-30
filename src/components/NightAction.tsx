@@ -47,6 +47,7 @@ export function NightAction({ role, targets, allies, selectedId, onSelect, onCon
         {targets.map(t => (
           <button
             key={t.id}
+            aria-pressed={selectedId === t.id}
             className={`target-btn ${selectedId === t.id ? 'selected' : ''}`}
             onClick={() => onSelect(t.id)}
             disabled={disabled}

@@ -148,6 +148,13 @@ class GameLogic {
     };
     // 夜の開始時の生存者。連鎖死（恋人の後追い・背徳者など）も朝の告知に含めるため、最後に突き合わせる。
     const aliveAtDusk = this.state.players.filter(p => p.isAlive).map(p => p.id);
+    // 襲撃で弟子が占い師を継ぐ場合も、今夜の結果は行動した本人だけに渡す。
+    const readersAtDusk = {
+      divine: this.state.getAliveByRole('seer'),
+      fakeDivine: this.state.getAliveByRole('fakeSeer'),
+      sageDiv: this.state.getAliveByRole('sage'),
+      medium: this.state.getAliveByRole('medium'),
+    };
 
     // 1. Guard (knight)
     if (actions.guard && (this.state.rules.allowConsecutiveGuard || actions.guard !== this.state.lastGuardTarget)
@@ -339,6 +346,17 @@ class GameLogic {
         };
         this.state.mediumResults.push(result.mediumResult);
         result.events.push({ type: 'medium', target: this.state.executedToday, result: medResult });
+      }
+    }
+
+    // 同じ能力の指定は一夜に一つしか残らない。行動者を特定できないときは
+    // 別の人の調査結果を渡さない。霊能だけは全員が同じ処刑結果を知る。
+    for (const event of result.events) {
+      const readers = readersAtDusk[event.type];
+      if (!readers || (readers.length > 1 && event.type !== 'medium')) continue;
+      for (const player of readers) {
+        player.readings ??= {};
+        player.readings[event.target] = { day: this.state.day, ...event };
       }
     }
 

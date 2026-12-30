@@ -7,10 +7,10 @@ const AI_REQUEST_TIMEOUT_MS = 5000;
 
 /** 失敗の理由を、対戦中の画面に出す短い文にする */
 function describeFailure(error) {
-  if (error.name === "TimeoutError") return "オンラインAIから時間内に返事がなかった";
-  if (error.status === 401 || error.status === 403) return "APIキーが使えない";
-  if (error.status === 429) return "オンラインAIの利用上限に達した";
-  if (error.status === 404 || /model_(decommissioned|not_found)/.test(error.message)) return "オンラインAIのモデルが使えない";
+  if (error?.name === "TimeoutError") return "オンラインAIから時間内に返事がなかった";
+  if (error?.status === 401 || error?.status === 403) return "APIキーが使えない";
+  if (error?.status === 429) return "オンラインAIの利用上限に達した";
+  if (error?.status === 404 || error?.modelUnavailable) return "オンラインAIのモデルが使えない";
   return "オンラインAIにつながらない";
 }
 
@@ -77,8 +77,14 @@ const AI_PROVIDER_CONFIGS = {
 /** AIが答えた名前を候補の一人に対応させる。読み取れない答えは例外にし、呼び出し側で代わりのAIに選ばせる。 */
 function resolveTarget(targets, name) {
   const matches = targets.filter(target => target.name === name);
-  if (matches.length !== 1) throw new Error(`[AI] 対象を特定できません: ${JSON.stringify(name)}`);
+  if (matches.length !== 1) throw new Error("[AI] 対象を特定できません");
   return matches[0].id;
+}
+
+// JSON.parse の例外には返答の一部が含まれるので、本文をログや例外に残さない。
+function parseReply(raw) {
+  if (typeof raw !== "string") return null;
+  try { return JSON.parse(raw); } catch { return null; }
 }
 
 class OpenRouterAI {
@@ -103,8 +109,7 @@ class OpenRouterAI {
         signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS)
       });
       if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        console.error(`[AI] testConnection failed (${res.status}):`, body);
+        console.error(`[AI] testConnection failed (HTTP ${res.status})`);
         return "failed";
       }
       const models = await res.json();
@@ -112,7 +117,7 @@ class OpenRouterAI {
       const isComplete = Array.isArray(models?.data) && !models.has_more;
       return isComplete && !models.data.some(m => m.id === cfg.model) ? "model-unavailable" : "ok";
     } catch (err) {
-      console.error("[AI] testConnection error:", err);
+      console.error("[AI] testConnection error:", describeFailure(err));
       return "failed";
     }
   }
@@ -124,8 +129,13 @@ class OpenRouterAI {
     try {
       return await this._send(messages);
     } catch (error) {
-      this.onFailure?.(describeFailure(error));
-      throw error;
+      const reason = describeFailure(error);
+      this.onFailure?.(reason);
+      // fetch の例外にもヘッダー値などが含まれる場合がある。呼び出し元には分類だけを渡す。
+      const status = Number.isInteger(error?.status) ? error.status : undefined;
+      const message = status ? `HTTP ${status}: ${reason}` : reason;
+      console.error("[AI]", message);
+      throw Object.assign(new Error(message), { status });
     }
   }
 
@@ -137,8 +147,6 @@ class OpenRouterAI {
       ? JSON.stringify(cfg.transformRequest(messages, this.model, 0.8, 300))
       : JSON.stringify({ model: this.model, messages, temperature: 0.8, max_tokens: 300 });
 
-    console.log(`[AI:${this.apiType}] request →`, this.model);
-
     const res = await fetch(this.baseUrl, {
       method: "POST",
       headers,
@@ -147,28 +155,34 @@ class OpenRouterAI {
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => "");
-      const msg = `[AI:${this.apiType}] HTTP ${res.status}: ${errBody}`;
-      console.error(msg);
-      throw Object.assign(new Error(msg), { status: res.status });
+      throw Object.assign(new Error(`HTTP ${res.status}`), {
+        status: res.status,
+        modelUnavailable: /model_(decommissioned|not_found)/.test(errBody),
+      });
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
 
-    const content = cfg.transformResponse
+    const content = data && (cfg.transformResponse
       ? cfg.transformResponse(data)
-      : data.choices?.[0]?.message?.content;
+      : data.choices?.[0]?.message?.content);
 
-    if (!content) {
-      const msg = `[AI:${this.apiType}] Empty response: ${JSON.stringify(data)}`;
-      console.error(msg);
-      throw new Error(msg);
-    }
+    if (typeof content !== "string" || !content.trim()) throw new Error("[AI] 応答が空です");
     return content;
+  }
+
+  /** 内部の判断や返答全体を村へ流さず、公開用の発言だけを返す。 */
+  async _requestStatement(prompt) {
+    const raw = await this._request([{ role: "user", content: prompt }]);
+    const statement = parseReply(raw)?.statement;
+    if (typeof statement === "string" && statement.trim()) return statement.trim();
+    this.onFailure?.("オンラインAIの発言を読み取れなかった");
+    return null;
   }
 
   /**
    * Build prompt for AI player
    */
-  _buildPrompt(player, state, task) {
+  _buildPrompt(player, state, task, responseField = "statement") {
     const alive = state.getAlive().map(p => p.name).join("、");
     const recentLog = state.getPublicLog().slice(-20).map(l => {
       const sender = l.sender || "システム";
@@ -179,59 +193,31 @@ class OpenRouterAI {
     const role = ROLES[effectiveRole];
     const roleInfo = role ? `${role.name} (${role.team})` : effectiveRole;
 
-    let roleContext = `あなたは人狼ゲームのプレイヤーです。
-名前: ${player.name}
-役職: ${roleInfo}
-性格: ${player.personality || "中立的"}
-生存者: ${alive}
-
-最近の議論:
-${recentLog || "(まだ発言はありません)"}
-
-タスク: ${task}
-
-JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`;
-
-    // Add role-specific context
+    // 公開された議論と、本人だけが知る情報を分ける。弟子は前任者の占い結果を引き継がない。
+    let privateInfo = "";
     const allies = state.getKnownWerewolves(player.id).map(p => p.name).join("、");
-    if (allies) {
-      roleContext = `あなたは人狼ゲームのプレイヤーです。
-名前: ${player.name}
-役職: ${roleInfo}
-性格: ${player.personality || "中立的"}
-人狼仲間: ${allies || "(なし)"}
-生存者: ${alive}
-
-最近の議論:
-${recentLog || "(まだ発言はありません)"}
-
-タスク: ${task}
-
-JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`;
-    }
-
+    if (allies) privateInfo = `人狼仲間: ${allies}\n`;
     if (effectiveRole === "seer") {
-      const divined = Object.entries(state.divinedPlayers).map(([id, result]) => {
-        const p = state.getPlayerById(id);
-        return `${p?.name}: ${result === "werewolf" ? "人狼" : "村人"}`;
+      const divined = Object.entries(player.readings || {}).flatMap(([id, reading]) => {
+        if (reading?.type !== "divine" || !["werewolf", "village"].includes(reading.result)) return [];
+        const target = state.getPlayerById(id);
+        return target ? [`${target.name}: ${reading.result === "werewolf" ? "人狼" : "村人"}`] : [];
       }).join("、");
+      privateInfo = `占い結果: ${divined || "(なし)"}\n`;
+    }
 
-      roleContext = `あなたは人狼ゲームのプレイヤーです。
+    return `あなたは人狼ゲームのプレイヤーです。
 名前: ${player.name}
 役職: ${roleInfo}
 性格: ${player.personality || "中立的"}
-占い結果: ${divined || "(なし)"}
-生存者: ${alive}
+${privateInfo}生存者: ${alive}
 
 最近の議論:
 ${recentLog || "(まだ発言はありません)"}
 
 タスク: ${task}
 
-JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`;
-    }
-
-    return roleContext;
+JSON形式で応答してください: {"${responseField}": "..."}`;
   }
 
   /**
@@ -245,14 +231,10 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
         "昼間の議論で自然な発言をしてください。statement に発言内容を入れてください。"
       );
 
-      const raw = await this._request([{ role: "user", content: prompt }]);
-      const parsed = JSON.parse(raw);
-      return parsed.statement || raw;
-    } catch (error) {
-      console.error("OpenRouter getStatement error:", error);
-      const mock = new MockAI();
-      return mock.getStatement(player, state);
-    }
+      const statement = await this._requestStatement(prompt);
+      if (statement) return statement;
+    } catch { /* オフラインAIの発言に切り替える */ }
+    return new MockAI().getStatement(player, state);
   }
 
   /**
@@ -264,15 +246,13 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
       const prompt = this._buildPrompt(
         player,
         state,
-        `投票する相手を決めてください。投票対象: ${targetList}。JSON形式で {"target": "対象者の名前", "reasoning": "理由"} として応答してください。`
+        `投票する相手を決めてください。投票対象: ${targetList}。target に対象者の名前を入れてください。`,
+        "target"
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      const parsed = JSON.parse(raw);
-
-      return resolveTarget(targets, parsed.target);
-    } catch (error) {
-      console.error("OpenRouter getVote error:", error);
+      return resolveTarget(targets, parseReply(raw)?.target);
+    } catch {
       const mock = new MockAI();
       return mock.getVote(player, targets, state);
     }
@@ -290,14 +270,10 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
         state,
         `${humanName}が「${humanMessage}」と発言しました。この発言に対して自然に反応してください（同意・反論・質問など1〜2文）。statement に反応内容を入れてください。`
       );
-      const raw = await this._request([{ role: "user", content: prompt }]);
-      const parsed = JSON.parse(raw);
-      return parsed.statement || raw;
-    } catch (error) {
-      console.error("OpenRouter getReaction error:", error);
-      const mock = new MockAI();
-      return mock.getReaction(player, humanMessage, state);
-    }
+      const statement = await this._requestStatement(prompt);
+      if (statement) return statement;
+    } catch { /* オフラインAIの返事に切り替える */ }
+    return new MockAI().getReaction(player, humanMessage, state);
   }
 
   /**
@@ -328,15 +304,13 @@ JSON形式で応答してください: {"statement": "...", "reasoning": "..."}`
       const prompt = this._buildPrompt(
         player,
         state,
-        `夜間に${actionName}する対象を選んでください。候補: ${targetList}。JSON形式で {"target": "対象者の名前", "reasoning": "理由"} として応答してください。`
+        `夜間に${actionName}する対象を選んでください。候補: ${targetList}。target に対象者の名前を入れてください。`,
+        "target"
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      const parsed = JSON.parse(raw);
-
-      return resolveTarget(availableTargets, parsed.target);
-    } catch (error) {
-      console.error("OpenRouter getNightAction error:", error);
+      return resolveTarget(availableTargets, parseReply(raw)?.target);
+    } catch {
       const mock = new MockAI();
       return mock.getNightAction(player, targets, state);
     }

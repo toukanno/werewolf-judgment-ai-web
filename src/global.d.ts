@@ -26,11 +26,15 @@ declare module '*.js' {
     constructor(rules?: import("./types").RoomRules);
     players: any[];
     day: number;
-    phase: string;
+    phase: import("./types").GamePhase;
+    messages: import("./types").ChatMessage[];
+    runoffIds: string[] | null;
+    currentSpeakerIndex: number;
     log: any[];
     voteHistory: any[];
     executedToday: string | null;
     isGameOver: boolean;
+    saveConflict: boolean;
     winner: string | null;
     divinedPlayers: Record<string, string>;
     mediumResults: any[];
@@ -54,10 +58,15 @@ declare module '*.js' {
     killPlayer(id: string, cause?: string): void;
     revivePlayer(playerId: string): void;
     addLog(type: string, content: string, sender: string | null, publicContent?: string | null): void;
+    recordStatement(message: import("./types").ChatMessage): void;
     getPublicLog(): { sender: string | null; content: string }[];
     checkWinCondition(): string | null;
     startNextDay(): void;
-    save(): void;
+    save(progress?: {
+      messages?: import("./types").ChatMessage[];
+      runoffIds?: string[] | null;
+      currentSpeakerIndex?: number;
+    }): boolean;
     load(): boolean;
     clearSave(): void;
     static hasSavedGame(): boolean;

@@ -1996,6 +1996,7 @@ function validateComposition(composition) {
   let playerCount = 0;
   let villageCount = 0;
   let werewolfCount = 0;
+  let attackingWolfCount = 0;
   let foxCount = 0;
 
   Object.entries(composition).forEach(([roleId, count]) => {
@@ -2011,6 +2012,7 @@ function validateComposition(composition) {
       villageCount += num;
     } else if (role.team === TEAMS.WEREWOLF) {
       werewolfCount += num;
+      if (role.ability === 'attack') attackingWolfCount += num;
     } else if (role.team === TEAMS.FOX) {
       foxCount += num;
     }
@@ -2024,8 +2026,8 @@ function validateComposition(composition) {
     return { isValid: false, playerCount, error: '最大20人までです' };
   }
 
-  if (werewolfCount === 0) {
-    return { isValid: false, playerCount, error: '人狼が必要です' };
+  if (attackingWolfCount === 0) {
+    return { isValid: false, playerCount, error: '襲撃できる人狼が1人以上必要です' };
   }
 
   if (villageCount === 0) {

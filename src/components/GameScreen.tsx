@@ -1,35 +1,40 @@
 import { Portrait } from './Portrait';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { MusicButton } from './MusicButton';
+import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react';
 import type { ChatMessage, NightEvent, Player, VoteResolution } from '../types';
 import { useAI } from '../hooks/useAI';
-import { ChatMessageBubble } from './ChatMessage';
+import { ChatMessageBubble, publicClaims } from './ChatMessage';
 import { VoteGrid } from './VoteGrid';
 import { NightAction } from './NightAction';
 import { RoleReveal } from './RoleReveal';
 // @ts-ignore
-import { ROLES, TEAM_INFO } from '../data/roles.js';
+import { ROLES } from '../data/roles.js';
 
 interface Props {
   game: any;
   onGameEnd: () => void;
+  onPause: () => void;
 }
 
-export function GameScreen({ game, onGameEnd }: Props) {
-  const { state, addMessage, addSystemMessage, setPhase, setDay, setAiSpeaking, setSpeakerIndex, setGameOver, showRoleReveal, showDeathEffect } = game;
-  const { gameState, gameLogic } = state;
+export function GameScreen({ game, onGameEnd, onPause }: Props) {
+  const { state, addMessage, addSystemMessage, setPhase, setDay, setAiSpeaking, setSpeakerIndex, setGameOver, showRoleReveal } = game;
+  const { gameState, gameLogic, runoffIds } = state;
+  const { setRunoffIds } = game;
 
   const [filter, setFilter] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
-  const [humanSpoken, setHumanSpoken] = useState(false);
+  const [reply, setReply] = useState('');
+  const claims = useMemo(() => publicClaims(state.messages), [state.messages]);
+  const chatInput = useRef<HTMLInputElement>(null);
   const [voteTarget, setVoteTarget] = useState<string | null>(null);
-  const [runoffIds, setRunoffIds] = useState<string[] | null>(null);
   const [nightTarget, setNightTarget] = useState<string | null>(null);
   const [aiStatementsStarted, setAiStatementsStarted] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const coDialog = useRef<HTMLDialogElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const followChat = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
   const aiRef = useRef<any>(null);
   const isResolvingVote = useRef(false);
   const nightProcessingRef = useRef(false);
@@ -44,25 +49,36 @@ export function GameScreen({ game, onGameEnd }: Props) {
   });
   aiRef.current = ai;
 
-  // Auto-scroll on new messages
-  useEffect(() => {
-    if (!filter) messagesEndRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [state.messages, filter]);
+  const scrollLatest = useCallback(() => {
+    const chat = chatContainerRef.current;
+    if (chat) chat.scrollTop = chat.scrollHeight;
+    followChat.current = true;
+    setShowLatest(false);
+  }, []);
+
+  // Don't pull readers away from earlier statements as each AI speaks.
+  useLayoutEffect(scrollLatest, [filter, state.phase, scrollLatest]);
+  useLayoutEffect(() => {
+    if (followChat.current) scrollLatest();
+  }, [state.messages, reply, scrollLatest]);
 
   useEffect(() => { setFilter(null); }, [state.phase]);
 
-  // Start AI statements when day phase begins
+  // 開発時の StrictMode の再マウントで、案内や最初のAPI呼び出しを重複させない。
   useEffect(() => {
-    if (state.phase === 'day' && !aiStatementsStarted && !state.isGameOver && gameState) {
+    if (state.phase !== 'day' || aiStatementsStarted || state.isGameOver || !gameState) return;
+    const timer = setTimeout(() => {
+      if (gameState.phase !== 'day') return;
       setAiStatementsStarted(true);
-      addSystemMessage(`【${state.day}日目 - 昼】議論の時間です`);
-      aiRef.current.runAiStatements();
-    }
-  }, [state.phase, state.day, aiStatementsStarted, state.isGameOver, gameState, addSystemMessage]);
+      if (state.currentSpeakerIndex < 0) addSystemMessage(`【${state.day}日目 - 昼】議論の時間です`);
+      aiRef.current.runAiStatements(Math.max(0, state.currentSpeakerIndex));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [state.phase, state.day, state.currentSpeakerIndex, aiStatementsStarted, state.isGameOver, gameState, addSystemMessage]);
 
-  // Is the human player alive?
+  // 仮死中の赤ずきんも、投票・夜行動と同じく観戦扱い。
   const human = gameState?.getHuman();
-  const humanAlive = human?.isAlive ?? false;
+  const humanAlive = gameState?.getAlive().includes(human) ?? false;
   const voteTargets: Player[] = state.phase === 'vote' && humanAlive
     ? gameLogic.getVoteTargets(human.id, runoffIds)
     : [];
@@ -94,13 +110,13 @@ export function GameScreen({ game, onGameEnd }: Props) {
   const handleSendMessage = useCallback(async () => {
     if (!inputText.trim() || !gameState) return;
     const h = gameState.getHuman();
-    if (!h || !h.isAlive) return;
+    if (!h || !humanAlive) return;
 
     const msg: ChatMessage = {
       id: `msg_${Date.now()}`,
       sender: h.id,
       senderName: h.name,
-      content: inputText.trim(),
+      content: reply ? reply + '\n' + inputText.trim() : inputText.trim(),
       isHuman: true,
       avatarColor: h.avatarColor,
       avatarBg: h.avatarBg,
@@ -108,19 +124,19 @@ export function GameScreen({ game, onGameEnd }: Props) {
       type: 'statement',
     };
     setFilter(null);
+    followChat.current = true;
     addMessage(msg);
-    const text = inputText.trim();
     setInputText('');
-    setHumanSpoken(true);
+    setReply('');
 
-    await aiRef.current.getAiReactions(text);
-  }, [inputText, gameState, addMessage]);
+    await aiRef.current.getAiReactions(msg.content);
+  }, [inputText, reply, gameState, humanAlive, addMessage]);
 
   const handleCO = useCallback(async (type: string) => {
     if (!gameState) return;
     const h = gameState.getHuman();
-    if (!h || !h.isAlive) return;
-    const role = ROLES[h.role];
+    if (!h || !humanAlive) return;
+    const role = ROLES[gameState.getEffectiveRole(h.id)];
 
     let coText = '';
     if (type === 'role') {
@@ -143,23 +159,25 @@ export function GameScreen({ game, onGameEnd }: Props) {
       type: 'statement',
     };
     setFilter(null);
+    followChat.current = true;
     addMessage(msg);
-    setHumanSpoken(true);
     await aiRef.current.getAiReactions(coText);
-  }, [gameState, addMessage]);
+  }, [gameState, humanAlive, addMessage]);
 
   const handleAdvanceToVote = useCallback(() => {
     if (gameState?.phase !== 'day') return;
     aiRef.current.cancel();
     gameState.phase = 'vote';
+    setReply('');
+    setInputText('');
     setPhase('vote');
     setVoteTarget(null);
     setRunoffIds(null);
     addSystemMessage('【投票フェーズ】処刑する人を選んでください');
-  }, [gameState, setPhase, addSystemMessage]);
+  }, [gameState, setPhase, setRunoffIds, addSystemMessage]);
 
   const resolveVoteRound = useCallback(async (selectedId: string | null) => {
-    if (!gameState || !gameLogic || isResolvingVote.current) return;
+    if (gameState?.phase !== 'vote' || !gameLogic || isResolvingVote.current) return;
 
     const humanPlayer = gameState.getHuman();
     const eligible: Player[] = gameLogic.getVoteTargets(humanPlayer.id, runoffIds);
@@ -170,6 +188,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
 
     try {
       const ballots = await aiRef.current.getAiVotes(runoffIds);
+      if (!aiRef.current.isActive()) return;
       if (selectedId) ballots[humanPlayer.id] = selectedId;
       const result: VoteResolution = gameLogic.resolveVote(ballots, runoffIds);
       const nameOf = (id: string) => gameState.getPlayerById(id)?.name ?? id;
@@ -216,18 +235,17 @@ export function GameScreen({ game, onGameEnd }: Props) {
       const winner = gameState.checkWinCondition();
       if (winner) {
         setGameOver(winner);
-        gameState.save();
         setTimeout(onGameEnd, 1500);
         return;
       }
 
       gameState.phase = 'night';
-      gameState.save();
       setRunoffIds(null);
       setPhase('night');
       setNightTarget(null);
       addSystemMessage('【夜】能力を使用してください');
     } catch (error) {
+      if (!aiRef.current.isActive()) return;
       console.error('Vote error:', error);
       addSystemMessage('投票処理でエラーが発生しました。夜に進みます。');
       gameState.phase = 'night';
@@ -238,7 +256,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       isResolvingVote.current = false;
       setIsProcessing(false);
     }
-  }, [gameState, gameLogic, runoffIds, addMessage, addSystemMessage, setPhase, setGameOver, onGameEnd]);
+  }, [gameState, gameLogic, runoffIds, setRunoffIds, addMessage, addSystemMessage, setPhase, setGameOver, onGameEnd]);
 
   const shouldAutoVote = state.phase === 'vote' && voteTargets.length === 0;
   useEffect(() => {
@@ -247,7 +265,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
   }, [gameState, state.isGameOver, isProcessing, shouldAutoVote, resolveVoteRound]);
 
   const handleNightConfirm = useCallback(async () => {
-    if (!gameState || !gameLogic) return;
+    if (gameState?.phase !== 'night' || !gameLogic) return;
     // Guard against double-confirm (button mashing / auto-advance effect
     // racing a manual click): resolveNight must run once per night.
     // isProcessing state alone is not synchronous enough for this.
@@ -260,6 +278,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       const humanRole = ROLES[gameState.getEffectiveRole(h.id)];
 
       const actions: Record<string, string> = await aiRef.current.getAiNightActions();
+      if (!aiRef.current.isActive()) return;
 
       // Add human action only if alive and has ability
       const eligible: Player[] = gameLogic.getNightTargets(h.id);
@@ -308,8 +327,13 @@ export function GameScreen({ game, onGameEnd }: Props) {
         addSystemMessage(`霊能結果: ${result.mediumResult.name}は【${result.mediumResult.result === 'werewolf' ? '人狼' : '村人'}】`);
       }
 
-      if (result.killed.length > 0) {
-        result.killed.forEach((id: string) => {
+      // 仮死の正体は伏せ、参加者欄と同じく朝の不在者として伝える。
+      const absent = new Set<string>(result.killed);
+      for (const event of result.events) {
+        if (event.type === 'redHood_suspended') absent.add(event.target);
+      }
+      if (absent.size > 0) {
+        absent.forEach((id: string) => {
           const p = gameState.getPlayerById(id);
           addSystemMessage(`${p?.name || '???'}が無残な姿で発見されました...`);
         });
@@ -320,7 +344,6 @@ export function GameScreen({ game, onGameEnd }: Props) {
       const winner = gameState.checkWinCondition();
       if (winner) {
         setGameOver(winner);
-        gameState.save();
         setTimeout(onGameEnd, 1500);
         setIsProcessing(false);
         return;
@@ -331,15 +354,14 @@ export function GameScreen({ game, onGameEnd }: Props) {
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
-      setHumanSpoken(false);
     } catch (e) {
+      if (!aiRef.current.isActive()) return;
       console.error('Night error:', e);
       addSystemMessage('夜フェーズでエラーが発生しました。次の日に進みます。');
       gameState.startNextDay();
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
-      setHumanSpoken(false);
     } finally {
       nightProcessingRef.current = false;
       setIsProcessing(false);
@@ -356,8 +378,8 @@ export function GameScreen({ game, onGameEnd }: Props) {
   return (
     <div className={`screen screen-game ${isNightPhase ? 'night' : ''}`}>
       {/* Role Reveal Overlay */}
-      {state.showRoleReveal && state.humanRole && (
-        <RoleReveal roleId={state.humanRole} allowConsecutiveGuard={gameState.rules.allowConsecutiveGuard} onClose={() => showRoleReveal(false)} />
+      {state.showRoleReveal && humanRole && (
+        <RoleReveal roleId={gameState.getEffectiveRole(human.id)} allowConsecutiveGuard={gameState.rules.allowConsecutiveGuard} onClose={() => showRoleReveal(false)} />
       )}
 
       {/* Header */}
@@ -374,22 +396,25 @@ export function GameScreen({ game, onGameEnd }: Props) {
           <button onClick={() => showRoleReveal(true)} className="role-badge" style={{ color: humanRole?.color }}>
             {humanRole?.icon} {humanRole?.name}
           </button>
+          <MusicButton onPause={isProcessing || state.isGameOver ? undefined : onPause} />
         </div>
       </div>
 
       {/* Player List */}
       <div className="player-bar">
-        {gameState.players.map((p: any) => (
+        {gameState.players.map((p: Player) => (
           <button type="button"
             aria-pressed={filter === p.id}
-            aria-label={p.name + 'の発言'}
+            aria-label={p.name + 'の発言' + (claims.has(p.id) ? '・' + claims.get(p.id) + 'CO' : '')}
             onClick={() => setFilter(filter === p.id ? null : p.id)}
             key={p.id}
-            className={`player-mini ${!p.isAlive ? 'dead' : ''} ${p.isHuman ? 'is-human' : ''}`}
+            className={`player-mini ${!alive.includes(p) ? 'dead' : ''} ${p.isHuman ? 'is-human' : ''}`}
             title={p.name}
           >
             <Portrait className="mini-avatar" id={p.id} />
-            <span className="mini-name">{p.isAlive ? (p.isHuman ? "あなた" : p.name) : "死亡"}</span>
+            {!alive.includes(p) ? <span className="mini-status">死亡</span>
+              : claims.has(p.id) && <span className="mini-status claim">{claims.get(p.id)}CO</span>}
+            <span className="mini-name">{p.isHuman ? "あなた" : p.name}</span>
           </button>
         ))}
       </div>
@@ -398,22 +423,47 @@ export function GameScreen({ game, onGameEnd }: Props) {
         <strong>{gameState.getPlayerById(filter)?.name} の発言</strong>
         <button onClick={() => setFilter(null)}>全員に戻る ×</button>
       </div>}
-      <div className="chat-area" ref={chatContainerRef}>
+      <div className="chat-area" ref={chatContainerRef} onScroll={event => {
+        const area = event.currentTarget;
+        followChat.current = area.scrollHeight - area.clientHeight - area.scrollTop < 40;
+        setShowLatest(!followChat.current);
+      }}>
         {filter && !state.messages.some((m: ChatMessage) => m.sender === filter) &&
           <div className="chat-system"><span className="system-text">まだ発言がありません</span></div>}
         {state.messages.filter((m: ChatMessage) => !filter || m.sender === filter).map((msg: ChatMessage) => (
-          <ChatMessageBubble key={msg.id} {...msg} />
+          <ChatMessageBubble key={msg.id} {...msg} onReply={
+            state.phase === 'day' && humanAlive && !state.isGameOver && !msg.isHuman && msg.type === 'statement'
+              ? () => {
+                const chars = Array.from(msg.content.replace(/\s+/g, ' '));
+                const excerpt = chars.slice(0, 60).join('') + (chars.length > 60 ? '…' : '');
+                setReply(`↪ ${msg.senderName}「${excerpt}」`);
+                chatInput.current?.focus();
+              }
+              : undefined
+          } />
         ))}
-        <div ref={messagesEndRef} />
       </div>
 
+      {showLatest && (
+        <div className="latest-anchor">
+          <button className="latest-button" onClick={scrollLatest}>最新の発言へ ↓</button>
+        </div>
+      )}
       {/* Action Area */}
       <div className="action-area">
         {state.phase === 'day' && !state.isGameOver && humanAlive && (
           <>
+            {reply && (
+              <div className="reply-preview">
+                <span>{reply}</span>
+                <button type="button" aria-label="返信を取り消す" onClick={() => setReply('')}>×</button>
+              </div>
+            )}
             <div className="input-row">
               <input
+                ref={chatInput}
                 type="text"
+                aria-label="みんなに発言する"
                 className="chat-input"
                 value={inputText}
                 onChange={e => setInputText(e.target.value)}

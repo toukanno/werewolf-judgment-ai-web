@@ -1,3 +1,5 @@
+import { MusicButton } from './MusicButton';
+
 interface Props {
   onBack: () => void;
 }
@@ -6,6 +8,7 @@ export function GuideScreen({ onBack }: Props) {
   return (
     <div className="screen screen-guide">
       <div className="guide-page">
+        <MusicButton />
         <h1>🔑 AI設定ガイド</h1>
         <p className="guide-subtitle">人狼ジャッジメントAI — APIキー設定の説明</p>
 

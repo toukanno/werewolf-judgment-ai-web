@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import type { ChatMessage, Player, VoteRecord } from '../types';
 
 // @ts-ignore
@@ -23,12 +23,14 @@ export function useAI({
 }: UseAIOptions) {
   // 昼ごとの番号。cancel で進むので、前の昼に始めた処理は番号が合わなくなり、遅れて返っても捨てられる
   const talkRef = useRef(0);
+  const active = useRef(true);
+  const isActive = useCallback(() => active.current, []);
 
-  const makeMessage = (player: any, content: string, type: ChatMessage['type'] = 'statement'): ChatMessage => ({
+  const makeMessage = (player: any, content: unknown, type: ChatMessage['type'] = 'statement'): ChatMessage => ({
     id: `msg_${Date.now()}_${Math.random()}`,
     sender: player.id,
     senderName: player.name,
-    content,
+    content: typeof content === 'string' && content.trim() ? content : '...（考え中）',
     isHuman: player.isHuman,
     avatarColor: player.avatarColor || '#aaa',
     avatarBg: player.avatarBg || '#333',
@@ -36,7 +38,7 @@ export function useAI({
     type,
   });
 
-  const runAiStatements = useCallback(async () => {
+  const runAiStatements = useCallback(async (startIndex = 0) => {
     if (!gameState || !gameLogic) return;
     const talk = talkRef.current;
     const isCurrent = () => talkRef.current === talk;
@@ -44,9 +46,9 @@ export function useAI({
 
     const alive = gameState.getAlive().filter((p: any) => !p.isHuman);
 
-    for (let i = 0; i < alive.length; i++) {
+    setSpeakerIndex(startIndex);
+    for (let i = startIndex; i < alive.length; i++) {
       if (!isCurrent()) break;
-      setSpeakerIndex(i);
       const player = alive[i];
 
       try {
@@ -58,6 +60,9 @@ export function useAI({
         if (!isCurrent()) break;
         addMessage(makeMessage(player, '...（考え中）'));
       }
+
+      // 発言が確定した時点で、再読込後に次の話者から再開できるようにする。
+      setSpeakerIndex(i + 1);
 
       // 1-2 second delay between speakers
       if (i < alive.length - 1 && isCurrent()) {
@@ -102,6 +107,7 @@ export function useAI({
     const votes: VoteRecord = {};
 
     for (const player of aiPlayers) {
+      if (!active.current) break;
       const targets: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
       if (targets.length === 0) continue;
 
@@ -112,6 +118,7 @@ export function useAI({
         console.error('AI vote error:', error);
       }
 
+      if (!active.current) break;
       const eligible: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
       const selected = eligible.find(target => target.id === choice)
         ?? eligible[Math.floor(Math.random() * eligible.length)];
@@ -127,7 +134,7 @@ export function useAI({
     const ai = gameLogic?.ai;
     if (!ai) return;
     ai.onFailure = (reason: string) => {
-      if (noticeDayRef.current === gameState.day) return;
+      if (!active.current || noticeDayRef.current === gameState.day) return;
       noticeDayRef.current = gameState.day;
       addSystemMessage(`⚠ ${reason}ため、オフラインAIが代わりに進めます`);
     };
@@ -141,13 +148,14 @@ export function useAI({
     const actions: Record<string, string> = {};
 
     for (const player of alive) {
+      if (!active.current) break;
       if (player.isHuman) continue;
       const role = ROLES[gameState.getEffectiveRole(player.id)];
       if (!role || !role.nightAction) continue;
 
       try {
         const targetId = await gameLogic.getAiNightAction(player);
-        if (targetId) actions[role.ability] = targetId;
+        if (active.current && targetId) actions[role.ability] = targetId;
       } catch (e) {
         console.error('AI night action error:', e);
       }
@@ -161,14 +169,21 @@ export function useAI({
     setAiSpeaking(false);
   }, [setAiSpeaking]);
 
-  // 対戦画面を離れたら、残っている発言を次の村へ持ち込まない
-  useEffect(() => cancel, [cancel]);
+  // 画面を離れた村の応答は、親の状態やセーブデータを更新しない。
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      talkRef.current += 1;
+    };
+  }, []);
 
   return {
     runAiStatements,
     getAiReactions,
     getAiVotes,
     getAiNightActions,
+    isActive,
     cancel,
   };
 }

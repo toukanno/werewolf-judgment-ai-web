@@ -1,5 +1,7 @@
 import { Portrait } from './Portrait';
-import { useState, useCallback } from 'react';
+import { MusicButton } from './MusicButton';
+import { useState, useCallback, useRef } from 'react';
+import { OpenRouterAI } from '../ai/openrouter.js';
 import type { GameConfig, ApiProvider, RoomRules } from '../types';
 import { DEFAULT_ROOM_RULES } from '../game/rules.js';
 // @ts-ignore
@@ -29,6 +31,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
   const [apiProvider, setApiProvider] = useState<ApiProvider>('none');
   const [apiKey, setApiKey] = useState('');
   const [testStatus, setTestStatus] = useState<string>('');
+  const testId = useRef(0);
   const [rules, setRules] = useState<RoomRules>(DEFAULT_ROOM_RULES);
 
   const getComposition = useCallback(() => {
@@ -64,16 +67,16 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
 
   const handleTestApi = async () => {
     if (!apiKey || apiProvider === 'none') return;
+    const id = ++testId.current;
     setTestStatus('テスト中...');
     try {
-      // @ts-ignore
-      const { OpenRouterAI } = await import('../ai/openrouter.js');
       const result = await OpenRouterAI.testConnection(apiKey, apiProvider);
+      if (id !== testId.current) return;
       setTestStatus(result === 'ok' ? '✓ 接続成功'
         : result === 'model-unavailable' ? '✗ キーは使えますが、対戦に使うモデルが提供されていません'
         : '✗ 接続失敗');
     } catch {
-      setTestStatus('✗ エラー');
+      if (id === testId.current) setTestStatus('✗ エラー');
     }
   };
 
@@ -120,14 +123,16 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
         <div className="lobby-header">
           <button className="btn btn-ghost" onClick={onBack}>&larr; 戻る</button>
           <h2>村の設定</h2>
+          <MusicButton />
         </div>
 
         <div className="villagers" aria-hidden="true">
           {['ai_1','ai_2','ai_7','ai_10','ai_5','ai_8','ai_13'].map(id => <Portrait key={id} id={id} className="villager" />)}
         </div>
         <div className="lobby-section">
-          <label className="lobby-label">プレイヤー名</label>
+          <label className="lobby-label" htmlFor="player-name">プレイヤー名</label>
           <input
+            id="player-name"
             type="text"
             className="input-field"
             value={playerName}
@@ -138,8 +143,9 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
         </div>
 
         <div className="lobby-section">
-          <label className="lobby-label">参加人数: {playerCount}人</label>
+          <label className="lobby-label" htmlFor="player-count">参加人数: {playerCount}人</label>
           <input
+            id="player-count"
             type="range"
             min={5}
             max={20}
@@ -275,11 +281,17 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
         </section>
 
         <div className="lobby-section">
-          <label className="lobby-label">AI設定</label>
+          <label className="lobby-label" htmlFor="provider">AI設定</label>
           <select
+            id="provider"
             className="input-field"
             value={apiProvider}
-            onChange={e => setApiProvider(e.target.value as ApiProvider)}
+            onChange={e => {
+              testId.current++;
+              setTestStatus('');
+              setApiKey('');
+              setApiProvider(e.target.value as ApiProvider);
+            }}
           >
             <option value="none">なし（パターンAI）</option>
             <option value="groq">Groq</option>
@@ -288,15 +300,27 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
             <option value="anthropic">Claude（Anthropic）</option>
           </select>
           {apiProvider !== 'none' && (
+            <p className="room-rule-help">
+              キーを入力すると、選んだAIサービスにプレイヤー名、公開発言、各AIが知る役職や行動結果を送ります。
+              キーは保存しません。対戦の記録はこのブラウザに保存します。
+            </p>
+          )}
+          {apiProvider !== 'none' && (
             <div className="api-key-row">
               <input
                 type="password"
+                aria-label="APIキー"
+                autoComplete="off"
                 className="input-field"
                 value={apiKey}
-                onChange={e => setApiKey(e.target.value)}
+                onChange={e => {
+                  testId.current++;
+                  setTestStatus('');
+                  setApiKey(e.target.value);
+                }}
                 placeholder="APIキーを入力"
               />
-              <button className="btn btn-small" onClick={handleTestApi}>テスト</button>
+              <button className="btn btn-small" onClick={handleTestApi} disabled={!apiKey || testStatus === 'テスト中...'}>テスト</button>
               {testStatus && <span className="test-status">{testStatus}</span>}
             </div>
           )}

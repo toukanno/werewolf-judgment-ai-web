@@ -1,16 +1,19 @@
 import { Portrait } from './Portrait';
+import { MusicButton } from './MusicButton';
+import type { ChatMessage, Player } from '../types';
 // @ts-ignore
 import { ROLES, TEAM_INFO } from '../data/roles.js';
 
 interface Props {
   game: any;
+  isHumanWin: boolean;
   onRestart: () => void;
   onBackToTitle: () => void;
 }
 
-export function ResultScreen({ game, onRestart, onBackToTitle }: Props) {
+export function ResultScreen({ game, isHumanWin, onRestart, onBackToTitle }: Props) {
   const { state } = game;
-  const { gameState, winner } = state;
+  const { gameState, winner, messages } = state;
 
   if (!gameState) return null;
 
@@ -25,14 +28,13 @@ export function ResultScreen({ game, onRestart, onBackToTitle }: Props) {
     return `${winnerTeamInfo.name}の勝利！`;
   };
 
-  const human = gameState.getHuman();
-  const humanRole = ROLES[human?.role];
-  const humanTeam = humanRole?.team;
-  const isHumanWin = humanTeam === winner;
-
   return (
     <div className="screen screen-result">
       <div className="result-container">
+        <div className="result-header">
+          <span>{gameState.players.length}人村　{gameState.day}日目に決着</span>
+          <MusicButton />
+        </div>
         <div className="result-banner" style={{ borderColor: winnerTeamInfo.displayColor }}>
           <h1 className="result-title" style={{ color: winnerTeamInfo.displayColor }}>
             {getWinnerLabel()}
@@ -42,26 +44,41 @@ export function ResultScreen({ game, onRestart, onBackToTitle }: Props) {
           </p>
         </div>
 
+        {messages.length > 0 && (
+          <details className="result-review">
+            <summary>対戦ログを振り返る</summary>
+            <ol tabIndex={0} aria-label="対戦中に表示された発言と結果">
+              {messages.map((message: ChatMessage) => (
+                <li key={message.id} className={'review-' + message.type}>
+                  {message.type !== 'system' && <strong>{message.isHuman ? 'あなた' : message.senderName}</strong>}
+                  {message.content}
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+
         <div className="result-players">
           <h3>全プレイヤー</h3>
           <div className="result-grid">
-            {gameState.players.map((p: any) => {
-              const role = ROLES[p.role];
+            {gameState.players.map((p: Player) => {
+              const role = ROLES[gameState.getEffectiveRole(p.id)];
               const teamInfo = TEAM_INFO[role?.team];
+              const alive = p.isAlive && !gameState.suspendedPlayers.includes(p.id);
               return (
-                <div key={p.id} className={`result-card ${!p.isAlive ? 'dead' : ''}`}>
+                <div key={p.id} className={`result-card ${!alive ? 'dead' : ''}`}>
                   <Portrait className="result-avatar" id={p.id} />
                   <div className="result-info">
                     <span className="result-name">{p.name}{p.isHuman ? ' (あなた)' : ''}</span>
                     <span className="result-role" style={{ color: role?.color }}>
-                      {role?.icon} {role?.name}
+                      {p.role !== role?.id && <>{ROLES[p.role]?.name} → </>}{role?.icon} {role?.name}
                     </span>
                     <span className="result-team" style={{ color: teamInfo?.displayColor }}>
                       {teamInfo?.name}
                     </span>
                   </div>
                   <span className="result-status">
-                    {p.isAlive ? '生存' : '死亡'}
+                    {alive ? '生存' : '死亡'}
                   </span>
                 </div>
               );

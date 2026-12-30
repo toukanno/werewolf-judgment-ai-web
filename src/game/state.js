@@ -5,17 +5,29 @@
 
 import { normalizeRoomRules } from './rules.js';
 
+// 同じ村を別タブで開き、盤面に変化がない場合も再開前と区別できるようにする。
+const newSaveSession = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+
 class GameState {
+  #savedSnapshot;
+  #sessionId;
+
   constructor(rules) {
     this.reset(rules);
   }
 
   reset(rules = this.rules) {
+    this.#savedSnapshot = undefined;
+    this.#sessionId = undefined;
+    this.saveConflict = false;
     this.rules = normalizeRoomRules(rules);
     this.players = [];
     this.day = 1;
     this.phase = "day";
     this.log = [];
+    this.messages = [];
+    this.runoffIds = null;
+    this.currentSpeakerIndex = -1;
     this.voteHistory = [];
     this.executedToday = null;
     this.isGameOver = false;
@@ -143,9 +155,10 @@ class GameState {
   // (duplicate alias removed — see line 131)
 
   getAliveWerewolves() {
+    // 勝敗・罠・反撃は襲撃する人狼だけで判定する。狂人を含む陣営全体は getAliveWerewolfTeam。
     return this.getAlive().filter(p => {
       const role = ROLES[this.getEffectiveRole(p.id)];
-      return role && role.team === "werewolf";
+      return role?.team === "werewolf" && role.ability === "attack";
     });
   }
 
@@ -293,6 +306,13 @@ class GameState {
     });
   }
 
+  /** AIへ渡す議論には、昼に生存者が全員へ送った発言（COを含む）だけを加える。 */
+  recordStatement({ type, sender, content }) {
+    if (this.phase !== 'day' || type !== 'statement' || typeof content !== 'string' || !content.trim()) return;
+    const speaker = this.getAlive().find(player => player.id === sender);
+    if (speaker) this.addLog('発言', content, speaker.name, content);
+  }
+
   /** 全員が知っている出来事だけを返す。公開文の無い記録（前の版の保存データを含む）は出さない。 */
   getPublicLog() {
     return this.log
@@ -301,8 +321,13 @@ class GameState {
   }
 
   checkWinCondition() {
-    const alive = this.getAlive();
     const wolves = this.getAliveWerewolves().length;
+    if (wolves === 0) {
+      // 最後の人狼が倒れた時点で、仮死の赤ずきんは生存人数にも戻る。
+      this.suspendedPlayers = this.suspendedPlayers.filter(id =>
+        this.getEffectiveRole(id) !== 'redHood' || !this.getPlayerById(id)?.isAlive);
+    }
+    const alive = this.getAlive();
     const zombies = alive.filter(p => this.getEffectiveRole(p.id) === 'zombie').length;
     const villagers = alive.filter(p => {
       const role = ROLES[this.getEffectiveRole(p.id)];
@@ -361,6 +386,8 @@ class GameState {
     this.day += 1;
     this.phase = 'day';
     this.executedToday = null;
+    this.currentSpeakerIndex = -1;
+    this.runoffIds = null;
     this.save();
   }
 
@@ -368,15 +395,30 @@ class GameState {
   static SAVE_KEY = "werewolf_game_save";
   static SAVE_VERSION = 3;
 
-  save() {
+  save({ messages = this.messages, runoffIds = this.runoffIds, currentSpeakerIndex = this.currentSpeakerIndex } = {}) {
     try {
-      if (typeof localStorage === "undefined") return;
+      this.saveConflict = false;
+      if (typeof localStorage === "undefined") return false;
+      if (this.isGameOver) {
+        this.clearSave();
+        return false;
+      }
+      // 新規開始時だけ既存の保存を引き継ぐ。容量不足で失敗しても比較元を変えない。
+      if (this.#savedSnapshot === undefined) this.#savedSnapshot = localStorage.getItem(GameState.SAVE_KEY);
+      // 画面に出た直近の発言と進行位置だけを追加する。AI本体や接続設定は含めない。
+      this.messages = messages.slice(-500);
+      this.runoffIds = this.phase === 'vote' ? runoffIds : null;
+      this.currentSpeakerIndex = this.phase === 'day' ? currentSpeakerIndex : -1;
       const data = {
         version: GameState.SAVE_VERSION,
+        sessionId: this.#sessionId ?? newSaveSession(),
         rules: this.rules,
         players: this.players,
         day: this.day,
         phase: this.phase,
+        messages: this.messages,
+        runoffIds: this.runoffIds,
+        currentSpeakerIndex: this.currentSpeakerIndex,
         log: this.log.slice(-100),
         voteHistory: this.voteHistory,
         executedToday: this.executedToday,
@@ -406,8 +448,18 @@ class GameState {
         framed: this.framed,
         sickWolves: this.sickWolves
       };
-      localStorage.setItem(GameState.SAVE_KEY, JSON.stringify(data));
-    } catch { }
+      const next = JSON.stringify(data);
+      if (localStorage.getItem(GameState.SAVE_KEY) !== this.#savedSnapshot) {
+        this.saveConflict = true;
+        return false;
+      }
+      localStorage.setItem(GameState.SAVE_KEY, next);
+      this.#savedSnapshot = next;
+      this.#sessionId = data.sessionId;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   load() {
@@ -416,16 +468,31 @@ class GameState {
       const raw = localStorage.getItem(GameState.SAVE_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw);
-      if (!data || data.version !== GameState.SAVE_VERSION || !Array.isArray(data.players) || data.players.length === 0) {
-        this.clearSave();
-        return false;
-      }
+      if (!data || data.version !== GameState.SAVE_VERSION || data.isGameOver ||
+          !Number.isSafeInteger(data.day) || data.day < 1 || !['day', 'vote', 'night'].includes(data.phase) ||
+          !Array.isArray(data.players) || data.players.length > 20 ||
+          !data.players.every(p => typeof p?.id === 'string' && typeof p.name === 'string' &&
+            typeof p.isAlive === 'boolean' && Object.hasOwn(ROLES, p.role)) ||
+          data.players.filter(p => p.isHuman).length !== 1 ||
+          new Set(data.players.map(p => p.id)).size !== data.players.length) return false;
+
+      const messages = Array.isArray(data.messages) ? data.messages.slice(-500).filter(m =>
+        typeof m?.id === 'string' && typeof m.content === 'string' && typeof m.sender === 'string' &&
+        typeof m.senderName === 'string' && ['statement', 'vote', 'night', 'system'].includes(m.type)
+      ) : [];
+      const runoff = data.phase === 'vote' && Array.isArray(data.runoffIds)
+        ? [...new Set(data.runoffIds.filter(id => data.players.some(p => p.id === id && p.isAlive)))] : [];
+      const cursor = data.currentSpeakerIndex;
       Object.assign(this, {
         rules: normalizeRoomRules(data.rules),
         players: data.players,
         day: data.day,
         phase: data.phase,
-        log: data.log || [],
+        messages,
+        runoffIds: runoff.length >= 2 ? runoff : null,
+        currentSpeakerIndex: data.phase === 'day' && Number.isInteger(cursor) &&
+          cursor >= 0 && cursor < data.players.length ? cursor : -1,
+        log: Array.isArray(data.log) ? data.log : [],
         voteHistory: data.voteHistory || [],
         executedToday: data.executedToday || null,
         isGameOver: data.isGameOver || false,
@@ -435,8 +502,8 @@ class GameState {
         lastGuardTarget: data.lastGuardTarget || null,
         trapTarget: data.trapTarget || null,
         foxAlive: data.foxAlive !== false,
-        loversIds: data.loversIds || [],
-        zombieIds: data.zombieIds || [],
+        loversIds: Array.isArray(data.loversIds) ? data.loversIds : [],
+        zombieIds: Array.isArray(data.zombieIds) ? data.zombieIds : [],
         elderUsedLife: data.elderUsedLife || false,
         witchPotions: data.witchPotions || { revive: true, poison: true },
         priestUsed: data.priestUsed || false,
@@ -450,34 +517,30 @@ class GameState {
         talkativeWolfWord: data.talkativeWolfWord || null,
         healTargets: data.healTargets || {},
         roleOverrides: data.roleOverrides || {},
-        suspendedPlayers: data.suspendedPlayers || [],
+        suspendedPlayers: Array.isArray(data.suspendedPlayers) ? data.suspendedPlayers : [],
         framed: data.framed || {},
         sickWolves: data.sickWolves || []
       });
+      this.#savedSnapshot = raw;
+      this.#sessionId = newSaveSession();
+      this.saveConflict = false;
       return true;
     } catch {
-      this.clearSave();
       return false;
     }
   }
 
   clearSave() {
     try {
-      if (typeof localStorage !== "undefined") localStorage.removeItem(GameState.SAVE_KEY);
+      // 自分の保存に成功しなかった村や、別のタブに引き継いだ村は削除しない。
+      if (this.#sessionId && localStorage.getItem(GameState.SAVE_KEY) === this.#savedSnapshot) {
+        localStorage.removeItem(GameState.SAVE_KEY);
+      }
     } catch { }
   }
 
   static hasSavedGame() {
-    try {
-      if (typeof localStorage === "undefined") return false;
-      const raw = localStorage.getItem(GameState.SAVE_KEY);
-      if (!raw) return false;
-      const data = JSON.parse(raw);
-      return data && data.version === GameState.SAVE_VERSION && Array.isArray(data.players) &&
-             data.players.length > 0 && !data.isGameOver;
-    } catch {
-      return false;
-    }
+    return new GameState().load();
   }
 }
 
