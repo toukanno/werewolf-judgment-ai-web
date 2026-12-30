@@ -305,6 +305,16 @@ async function runTests() {
   assert(state20.players.length === 20, "20人戦: 全20人");
   assert(countWerewolfTeam(state20.players) === 6, "20人戦: 人狼陣営6人");
   assert(roles20.filter(r => r === "seer").length === 1, "20人戦: 占い師1人");
+  const logic20 = new GameLogic(state20, new MockAI());
+  const first20 = state20.players[0];
+  const last20 = state20.players[state20.players.length - 1];
+  assert(logic20.getVoteTargets(first20.id).some(p => p.id === last20.id),
+    "20人戦: 末尾の参加者も投票候補に含まれる");
+  assert(logic20.getVoteTargets(last20.id).length === 19,
+    "20人戦: 末尾の参加者も自分以外の全員へ投票できる");
+  const nightTargets20 = logic20.getNightTargets(state20.players.find(p => p.role === "werewolf").id);
+  assert(nightTargets20.some(p => p.id === last20.id) || last20.role === "werewolf",
+    "20人戦: 末尾の参加者が夜行動候補から漏れない（狼自身の場合を除く）");
 
   console.log("\n=== 勝利判定 拡張テスト ===");
 
