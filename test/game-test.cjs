@@ -348,6 +348,36 @@ async function runTests() {
   stateLover.loversIds = ["l1", "l2"];
   assert(stateLover.checkWinCondition() === "lover", "恋人2人のみ生存 → 恋人勝利");
 
+  // #267: 狂人のみ退場しても狼が生存していれば村勝利にならない
+  const stateMadmanOut = new GameState();
+  stateMadmanOut.players = [
+    { id: "h", name: "H", role: "villager", isAlive: true, isHuman: true },
+    { id: "v", name: "V", role: "villager", isAlive: true, isHuman: false },
+    { id: "m", name: "M", role: "madman", isAlive: false, isHuman: false },
+    { id: "w", name: "W", role: "werewolf", isAlive: true, isHuman: false },
+  ];
+  assert(stateMadmanOut.checkWinCondition() === null, "狂人のみ退場・狼生存 → 勝敗未決（狼全滅と判定しない）");
+
+  // #264/#265: 騎士・占い師ゼロ編成では護衛成功・占い結果を仮定せず、襲撃だけが進む
+  const stateNoKnightSeer = new GameState();
+  stateNoKnightSeer.players = [
+    { id: "w", name: "W", role: "werewolf", isAlive: true, isHuman: false },
+    { id: "v", name: "V", role: "villager", isAlive: true, isHuman: true },
+    { id: "v2", name: "V2", role: "villager", isAlive: true, isHuman: false },
+    { id: "v3", name: "V3", role: "villager", isAlive: true, isHuman: false },
+  ];
+  const nightNoKnightSeer = new GameLogic(stateNoKnightSeer, new MockAI()).resolveNight(
+    { attack: "v", guard: "v", divine: "w" },
+    { attack: "w", guard: "v2", divine: "v3" },
+  );
+  assert(nightNoKnightSeer.guarded === null &&
+    !nightNoKnightSeer.events.some(e => e.type === "guard" || e.type === "guard_success"),
+    "騎士ゼロでは護衛・護衛成功を仮定しない");
+  assert(nightNoKnightSeer.divineResult === null && nightNoKnightSeer.divineTarget === null &&
+    !nightNoKnightSeer.events.some(e => e.type === "divine"),
+    "占い師ゼロでは占い結果を待たず生成もしない");
+  assert(nightNoKnightSeer.killed.includes("v"), "騎士・占い師ゼロでも襲撃は通常どおり解決する");
+
   console.log("\n=== ゲームフロー統合テスト ===");
 
   const stateFlow = new GameState();
