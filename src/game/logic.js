@@ -158,6 +158,24 @@ class GameLogic {
     const visitors = new Set();
     let housekeeper;
     for (const [key, target] of Object.entries(actions)) {
+      if (key === 'divine' && Array.isArray(target)) {
+        const actorIds = Array.isArray(actors.divine) ? actors.divine : [];
+        const seenActors = new Set();
+        const pairs = [];
+        target.forEach((divineTarget, index) => {
+          const divineActorId = actorIds[index];
+          if (!divineActorId || seenActors.has(divineActorId)) return;
+          const divineActor = this.state.getPlayerById(divineActorId);
+          if (!divineActor || ROLES[this.state.getEffectiveRole(divineActorId)]?.ability !== 'divine') return;
+          if (!this.getNightTargets(divineActorId).some(player => player.id === divineTarget)) return;
+          seenActors.add(divineActorId);
+          pairs.push(divineTarget);
+          if (divineTarget === actions.housekeep) visitors.add(divineActorId);
+        });
+        if (pairs.length) actions.divine = pairs;
+        else delete actions.divine;
+        continue;
+      }
       let actorId = actors[key];
       if (!Object.hasOwn(actors, key)) {
         if (key !== 'housekeep') continue;
@@ -199,6 +217,7 @@ class GameLogic {
       blessed: null,
       divineResult: null,
       divineTarget: null,
+      divineResults: [],
       sageResult: null,
       sageTarget: null,
       investigateResult: null,
@@ -277,22 +296,26 @@ class GameLogic {
       }
     }
 
-    // 6. Divine (seer)
-    if (actions.divine) {
-      const target = this.state.getPlayerById(actions.divine);
-      if (target) {
-        result.divineTarget = actions.divine;
-        result.divineResult = this.state.appearsAsWerewolf(actions.divine) ? "werewolf" : "village";
-        this.state.divinedPlayers[actions.divine] = result.divineResult;
-
-        // Fox dies if divined
-        if (this.state.getEffectiveRole(actions.divine) === 'fox') {
-          this.state.killPlayer(actions.divine, 'divined', rescue);
-          if (!target.isAlive) result.events.push({ type: 'fox_death', target: actions.divine });
-        }
-
-        result.events.push({ type: 'divine', target: actions.divine, result: result.divineResult });
+    // 6. Divine (seer) — 占い師が複数いる編成では全員の占いを解決する（#263）。
+    // 単一占いの divineTarget/divineResult は従来どおり先頭の結果を指す。
+    for (const divineTargetId of [].concat(actions.divine || [])) {
+      const target = this.state.getPlayerById(divineTargetId);
+      if (!target) continue;
+      const divineResult = this.state.appearsAsWerewolf(divineTargetId) ? "werewolf" : "village";
+      if (result.divineTarget === null) {
+        result.divineTarget = divineTargetId;
+        result.divineResult = divineResult;
       }
+      result.divineResults.push({ target: divineTargetId, result: divineResult });
+      this.state.divinedPlayers[divineTargetId] = divineResult;
+
+      // Fox dies if divined
+      if (this.state.getEffectiveRole(divineTargetId) === 'fox') {
+        this.state.killPlayer(divineTargetId, 'divined', rescue);
+        if (!target.isAlive) result.events.push({ type: 'fox_death', target: divineTargetId });
+      }
+
+      result.events.push({ type: 'divine', target: divineTargetId, result: divineResult });
     }
 
     // 7. Sage divine (exact role)
