@@ -35,6 +35,85 @@ for (let size = 5; size <= 20; size++) {
 assert.equal(validateComposition({ villager: 4, madman: 1 }).isValid, false);
 assert.equal(validateComposition({ villager: 3, fanatic: 1, sorcerer: 1 }).isValid, false);
 assert.equal(validateComposition({ villager: 3, madman: 1, bigWolf: 1 }).isValid, true);
+assert.equal(validateComposition({ villager: 2, werewolf: 3 }).isValid, false);
+assert.equal(validateComposition({ villager: 2, werewolf: 1, bigWolf: 1, fox: 1 }).isValid, false);
+assert.equal(validateComposition({ villager: 2, werewolf: 1, zombie: 3 }).isValid, false);
+assert.equal(validateComposition({ villager: 2, werewolf: 1, madman: 2, zombie: 2 }).isValid, true);
+
+{
+  const game = village({ human: 'fox', other: 'fox', wolf: 'werewolf', a: 'villager', b: 'villager' });
+  game.handleExecution('other');
+  assert.equal(game.state.foxAlive, true);
+  assert.equal(game.state.checkWinCondition(), null);
+  game.resolveNight({ attack: 'human' });
+  game.handleExecution('wolf');
+  assert.equal(game.state.checkWinCondition(), 'fox', '残った妖狐は人狼が全滅すると勝利');
+}
+
+{
+  const game = village({ human: 'fox', other: 'fox', wolf: 'werewolf', a: 'villager', seer: 'seer' });
+  game.resolveNight({ attack: 'a', divine: 'other' });
+  game.state.foxAlive = false; // 古い中断データでは1匹目の死亡時点で false
+  assert.equal(game.state.checkWinCondition(), 'fox', '占われなかった妖狐は人狼と村人が同数でも勝利');
+}
+
+{
+  const game = village({ human: 'villager', a: 'villager', b: 'villager', wolf: 'werewolf', z: 'zombie' });
+  game.handleExecution('a');
+  assert.equal(game.state.checkWinCondition(), null);
+  const night = game.resolveNight({ attack: 'human' });
+  assert.deepEqual(night.killed, []);
+  assert.equal(game.state.getEffectiveRole('human'), 'zombie', '初期配役のゾンビから感染が始まる');
+  assert.equal(game.state.checkWinCondition(), 'zombie');
+}
+
+{
+  const game = village({ human: 'villager', a: 'villager', b: 'villager', wolf: 'werewolf', z: 'zombie' });
+  game.state.convertToZombie('a');
+  game.handleExecution('z');
+  game.handleExecution('a');
+  assert.deepEqual(game.resolveNight({ attack: 'human' }).killed, ['human'], 'ゾンビ全滅後は感染しない');
+}
+
+{
+  const game = village({ human: 'noble', slave: 'slave', wolf: 'werewolf', a: 'villager', b: 'villager' });
+  game.state.killPlayer('human', 'attack');
+  assert.equal(game.state.getHuman().deathCause, undefined, '身代わりで助かった貴族には死因を付けない');
+  assert.equal(game.state.getPlayerById('slave').deathCause, 'slave_protection');
+  game.handleExecution('human');
+  assert.equal(game.state.getHuman().deathCause, 'execution');
+  game.state.revivePlayer('human');
+  assert.equal(game.state.getHuman().deathCause, undefined, '蘇生後は死因を消す');
+}
+
+{
+  const game = village({
+    human: 'silverShadow', other: 'silverShadow', wolf: 'werewolf', knight: 'knight', a: 'villager', b: 'villager',
+  });
+  game.resolveNight({ attack: 'human', guard: 'human' });
+  assert.deepEqual(game.resolveNight({ attack: 'human' }).killed, [], '護衛された夜は耐久を消費しない');
+  assert.deepEqual(game.resolveNight({ attack: 'other' }).killed, [], '別の銀色の影も初回は耐える');
+  game.handleExecution('a');
+
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const saves = new Map();
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+      getItem: key => saves.get(key) ?? null,
+      setItem: (key, value) => saves.set(key, value),
+    } });
+    assert.ok(game.state.save());
+    const restored = new GameState();
+    assert.ok(restored.load());
+    assert.equal(restored.getPlayerById('a').deathCause, 'execution');
+    assert.deepEqual(new GameLogic(restored, new MockAI()).resolveNight({ attack: 'human' }).killed, ['human'],
+      '中断しても2回目の襲撃で死亡する');
+    assert.equal(restored.getHuman().deathCause, 'attack');
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+}
 
 {
   const game = village({ wolf: 'werewolf', human: 'redHood', a: 'villager', b: 'villager', c: 'villager' });

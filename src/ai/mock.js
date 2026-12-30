@@ -1,3 +1,5 @@
+const INVESTIGATION_ABILITIES = new Set(['divine', 'sageDiv', 'investigate', 'paladinCheck']);
+
 /**
  * MockAI - 性格に基づく日本語AI発言生成
  * APIキー不要で動作するダミーAI
@@ -85,16 +87,16 @@ class MockAI {
     // Village team statements (non-Day1)
     this.villageStatements = [
       "{target}さんの発言が気になります。少し矛盾を感じました。",
-      "昨日の投票先を整理しましょう。{target}さんはなぜあの人に入れたんですか？",
+      "昨日の得票数を整理しましょう。{target}さんはどの結果が気になりましたか？",
       "私は村人です。疑うなら占ってもらえればいい。",
       "冷静に考えて、{target}さんが一番怪しいと思います。",
       "ここで間違えると村は終わりです。慎重に選びましょう。",
-      "今日は{target}さんに投票しようと思います。理由は昨日の発言の違和感です。",
+      "{target}さん、今日の投票先は何を基準に決めますか？",
       "発言が少ない人も気になります。{target}さん、何か意見はありますか？",
       "人狼は必ずボロを出す。焦らず観察しましょう。",
       "占い結果と合わせて考えると、{target}さんのラインが気になりますね。",
       "グレーの中で一番怪しいのは{target}さんだと思います。",
-      "そろそろ決断の時です。{target}さんに票を集めませんか？",
+      "そろそろ候補を絞りましょう。{target}さんは誰を疑っていますか？",
       "昨日の夜の結果を踏まえると、{target}さんの立場は苦しいですね。",
     ];
 
@@ -114,13 +116,13 @@ class MockAI {
     // Medium statements
     this.mediumStatements = [
       "霊能結果を報告します。昨日処刑された方は【{result}】でした。",
-      "霊能COします。処刑された人の判定は【{result}】です。",
-      "霊能者です。昨日の処刑結果は【{result}】でした。参考にしてください。",
+      "処刑された人の判定は【{result}】です。",
+      "昨日の処刑結果は【{result}】でした。参考にしてください。",
     ];
 
     // Knight hints
     this.knightStatements = [
-      "昨晩は平和でしたね。護衛が成功した可能性もあります。",
+      "昨晩の結果だけで、狩人が残っているかは判断できませんね。",
       "狩人がいるなら、重要な役職を守ってほしいですね。",
       "襲撃先を考えると、今夜の護衛先は慎重に選ぶべきです。",
     ];
@@ -147,9 +149,9 @@ class MockAI {
 
     // Madman/Fanatic statements
     this.madmanStatements = [
-      "占いCOします！{target}さんは【村人】でした！",
+      "【占い師CO】{target}さんは【村人】でした！",
       "皆さん、{target}さんは怪しいですよ。投票しましょう。",
-      "私が占い師です。対抗がいますが、私が本物です。",
+      "【占い師CO】対抗がいますが、私が本物です。",
       "情報が錯綜してますね…{target}さんに注目した方がいいかも。",
       "{target}さんを信じるのは危険だと思います。",
       "ちょっと待ってください。{target}さんの発言をもう一度考えましょう。",
@@ -202,7 +204,7 @@ class MockAI {
       entry?.day === state.day - 1 && entry.type === eventType);
     const examined = reading && state.getPlayerById(reading.target);
     const target = examined || this._randomTarget(alive, player.id);
-    const targetName = target ? target.name : "誰か";
+    const names = { target: target ? target.name : "誰か" };
 
     let text;
 
@@ -210,29 +212,31 @@ class MockAI {
       const styleIntros = this.intros[player.style] || this.intros.cautious;
       text = this._pick(styleIntros);
     } else if (examined && (role === "seer" || role === "fakeSeer")) {
-      if (state.day === 2) {
-        // CO on day 2
-        text = `【占い師CO】${this._pick(this.seerStatements.co)}`;
-      } else {
-        text = this._pick(this.seerStatements.general);
-      }
+      const lines = state.day === 2 ? this.seerStatements.co : this.seerStatements.general;
+      text = `【占い師CO】${this._pick(lines)}`;
       text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
-    } else if (examined && role === "sage" && ROLES[reading.result]) {
-      text = `【賢者CO】昨晩調べた{target}さんの役職は【${ROLES[reading.result].name}】です。`;
+    } else if (examined && (role === "sage" || role === "detective") && ROLES[reading.result]) {
+      text = `【${roleData.name}CO】昨晩調べた{target}さんの役職は【${ROLES[reading.result].name}】です。`;
+    } else if (examined && role === "paladin") {
+      const teamResult = reading.result === "werewolf" ? "人狼陣営" : "人狼陣営ではない";
+      text = `【聖騎士CO】昨晩調べた{target}さんの判定は【${teamResult}】です。`;
+    } else if (examined && role === "housekeeper" && Array.isArray(reading.visitors)) {
+      names.visitors = reading.visitors.map(id => state.getPlayerById(id)?.name)
+        .filter(Boolean).map(name => name + "さん").join("、");
+      text = names.visitors
+        ? "【家政婦CO】昨晩、{target}さんの家で見かけたのは{visitors}です。"
+        : "【家政婦CO】昨晩、{target}さんの家では誰も見かけませんでした。";
     } else if (examined && role === "medium") {
-      const prefix = state.day === 2 ? "【霊能者CO】" : "";
-      text = prefix + this._pick(this.mediumStatements);
+      text = "【霊能者CO】" + this._pick(this.mediumStatements);
       text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
     } else if (role === "knight" || role === "trapper" || role === "doctor") {
       text = Math.random() > 0.5 ? this._pick(this.knightStatements) : this._pick(this.villageStatements);
     } else if (role === "baker") {
       text = state.day === 2 ? this._pick(this.bakerStatements) : this._pick(this.villageStatements);
     } else if (role === "madman" || role === "fanatic" || role === "whisperMad" || role === "sorcerer" || role === "wolfBoy") {
-      if (state.day === 2 && Math.random() > 0.4) {
-        text = "【占い師CO】" + this._pick(this.madmanStatements);
-      } else {
-        text = this._pick(this.madmanStatements);
-      }
+      const bluff = state.day === 2 && Math.random() > 0.4;
+      text = this._pick(this.madmanStatements);
+      if (bluff && !text.startsWith("【占い師CO】")) text = "【占い師CO】" + text;
     } else if (role === "fox" || role === "childFox" || role === "immoralist") {
       text = this._pick(this.foxStatements);
     } else if (team === "werewolf") {
@@ -241,10 +245,10 @@ class MockAI {
       text = this._pick(this.villageStatements);
     }
 
-    text = text.replace(/{target}/g, () => targetName);
+    text = text.replace(/{(target|visitors)}/g, (_, key) => names[key]);
 
-    // Apply style modifier occasionally
-    if (!isDay1 && Math.random() > 0.6) {
+    // 公開COは必ず先頭に置く。引用中のCOを本人の宣言と誤認させない。
+    if (!isDay1 && Math.random() > 0.6 && !text.startsWith("【")) {
       const mod = this.styleModifiers[player.style] || {};
       if (mod.prefix && !text.startsWith(mod.prefix)) text = mod.prefix + text;
       if (mod.suffix) text = text.replace(/[。！？]?$/, mod.suffix);
@@ -259,13 +263,27 @@ class MockAI {
 
     if (!targets || targets.length === 0) return null;
 
-    // 決選投票でも候補の範囲を守り、本人が黒と判定した相手を優先する。
-    if (state.getEffectiveRole(player.id) === 'seer') {
-      const suspects = targets.filter(target => {
+    // 本人の判定だけで候補を絞る。白しかいない決選でも必ず候補内に投票する。
+    const ability = ROLES[state.getEffectiveRole(player.id)]?.ability;
+    if (INVESTIGATION_ABILITIES.has(ability)) {
+      const wolves = [], suspects = [], unknown = [];
+      for (const target of targets) {
         const reading = player.readings?.[target.id];
-        return reading?.type === 'divine' && reading.result === 'werewolf';
-      });
-      if (suspects.length > 0) return this._pick(suspects).id;
+        if (reading?.type !== ability) {
+          unknown.push(target);
+        } else if (ability === 'divine' || ability === 'paladinCheck') {
+          // 聖騎士の陽性には狂人なども含まれる。
+          if (reading.result === 'werewolf') suspects.push(target);
+        } else {
+          const found = ROLES[reading.result];
+          if (found?.ability === 'attack' && found.team === 'werewolf') wolves.push(target);
+          else if (found?.team === 'werewolf' || found?.team === 'fox') suspects.push(target);
+          else if (found?.team !== 'village') unknown.push(target);
+        }
+      }
+      for (const group of [wolves, suspects, unknown]) {
+        if (group.length) return this._pick(group).id;
+      }
     }
 
     const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
@@ -346,8 +364,8 @@ class MockAI {
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
     // 前任者や同じ役職の別人が調べた相手は、本人にとっては未調査。
-    if (ability === "divine") {
-      const unscanned = targets.filter(t => player.readings?.[t.id]?.type !== 'divine');
+    if (INVESTIGATION_ABILITIES.has(ability)) {
+      const unscanned = targets.filter(t => player.readings?.[t.id]?.type !== ability);
       return unscanned.length > 0 ? this._pick(unscanned).id : this._pick(targets).id;
     }
     if (ability === "trap") {

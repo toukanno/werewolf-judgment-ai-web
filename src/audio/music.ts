@@ -36,6 +36,9 @@ export function saveVolume(value: number) {
 export class MusicPlayer {
   private context?: AudioContext;
   private master?: GainNode;
+  // Keep only the six compressed tracks (4.4 MB total), not their decoded PCM.
+  private files = new Map<Track, ArrayBuffer>();
+  private pending?: Track;
   private request?: AbortController;
   private voice?: { source: AudioBufferSourceNode; gain: GainNode };
   private track?: Track;
@@ -100,6 +103,10 @@ export class MusicPlayer {
 
   setHidden(hidden: boolean) {
     this.hidden = hidden;
+    if (!hidden && this.pending) {
+      this.select(this.pending);
+      if (this.media) return;
+    }
     if (this.media) {
       if (hidden) this.media.pause();
       else if (this.media.paused && this.track) this.playMedia(this.media);
@@ -125,9 +132,14 @@ export class MusicPlayer {
   select(track: Track) {
     const ctx = this.context;
     if (!this.volume || this.track === track) return;
-    this.stop(0.48);
-    this.track = track;
+    this.stop(this.hidden ? 0 : 0.48);
     this.report('loading');
+    // Spectators can go through several phases while their tab is hidden.
+    if (this.hidden) {
+      this.pending = track;
+      return;
+    }
+    this.track = track;
     if (this.media) {
       this.media.loop = music[track].loop;
       this.media.src = '/bgm/' + track + '.mp3';
@@ -159,11 +171,18 @@ export class MusicPlayer {
   }
 
   private async load(ctx: AudioContext, track: Track, signal: AbortSignal) {
-    const response = await fetch('/bgm/' + track + '.mp3', { signal });
-    if (!response.ok) throw new Error('BGM unavailable');
-    const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    let bytes = this.files.get(track);
+    if (!bytes) {
+      const response = await fetch('/bgm/' + track + '.mp3', { signal });
+      if (!response.ok) throw new Error('BGM unavailable');
+      bytes = await response.arrayBuffer();
+      if (signal.aborted) return;
+    }
+    // decodeAudioData detaches its input. Cache only successfully decoded files.
+    const buffer = await ctx.decodeAudioData(bytes.slice(0));
     // Decoding is not abortable. The match may have entered another phase.
     if (signal.aborted) return;
+    this.files.set(track, bytes);
 
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();
@@ -188,6 +207,7 @@ export class MusicPlayer {
   }
 
   private stop(seconds: number) {
+    this.pending = undefined;
     this.media?.pause();
     this.request?.abort();
     this.request = undefined;
@@ -205,6 +225,7 @@ export class MusicPlayer {
 
   dispose() {
     this.stop(0);
+    this.files.clear();
     this.media?.removeAttribute('src');
     this.media = undefined;
     this.resume = undefined;

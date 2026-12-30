@@ -1,5 +1,6 @@
 import { useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import type { ChatMessage, Player, VoteRecord } from '../types';
+import { reportedWolf } from '../game/accusations.ts';
 
 // @ts-ignore
 import { ROLES } from '../data/roles.js';
@@ -141,7 +142,7 @@ export function useAI({
     return () => { ai.onFailure = null; };
   }, [gameState, gameLogic, addSystemMessage]);
 
-  const getAiNightActions = useCallback(async (): Promise<Record<string, string>> => {
+  const getAiNightActions = useCallback(async (actors: Record<string, string> = {}): Promise<Record<string, string>> => {
     if (!gameState || !gameLogic) return {};
 
     const alive = gameState.getAlive();
@@ -154,8 +155,30 @@ export function useAI({
       if (!role || !role.nightAction) continue;
 
       try {
+        if (role.id === 'witch') {
+          // A custom room shares one set of potions. Give a human witch the choice.
+          if (actions.witchRevive || actions.witchPoison ||
+              alive.some((p: Player) => p.isHuman && gameState.getEffectiveRole(p.id) === 'witch')) continue;
+          const available = gameLogic.getWitchActions();
+          if (!available.length) continue;
+          const suspect = reportedWolf(gameState.log, gameState.day, gameLogic.getNightTargets(player.id), gameState.players);
+          if (suspect && available.includes('witchPoison')) {
+            actions.witchPoison = suspect;
+            actors.witchPoison = player.id;
+          } else if (available.includes('witchRevive')) {
+            const target = await gameLogic.getAiNightAction(player);
+            if (active.current && target) {
+              actions.witchRevive = target;
+              actors.witchRevive = player.id;
+            }
+          }
+          continue;
+        }
         const targetId = await gameLogic.getAiNightAction(player);
-        if (active.current && targetId) actions[role.ability] = targetId;
+        if (active.current && targetId) {
+          actions[role.ability] = targetId;
+          actors[role.ability] = player.id;
+        }
       } catch (e) {
         console.error('AI night action error:', e);
       }

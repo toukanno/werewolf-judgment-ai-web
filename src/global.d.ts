@@ -72,12 +72,14 @@ declare module '*.js' {
     static hasSavedGame(): boolean;
   }
   export class GameLogic {
+    assassinate(actorId: string, targetId: string): import("./types").Player[];
+    getWitchActions(): ('witchRevive' | 'witchPoison')[];
     constructor(state: any, ai: any);
     state: any;
     ai: any;
     tallyVotes(votes: Record<string, string>): string | null;
     handleExecution(playerId: string): void;
-    resolveNight(actions: Record<string, any>): any;
+    resolveNight(actions: Record<string, any>, actors?: Record<string, string>): any;
     getAiNightAction(player: any): Promise<string | null>;
     getAiStatement(player: any): Promise<string>;
     getAiReaction(player: any, humanMessage: string): Promise<string>;

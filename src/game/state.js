@@ -211,10 +211,15 @@ class GameState {
     return role && role.appearAsWerewolf;
   }
 
-  killPlayer(id, cause = 'unknown') {
+  killPlayer(id, cause = 'unknown', rescue) {
     const p = this.getPlayerById(id);
     if (!p || !p.isAlive) return;
 
+    // 蘇生薬は今夜の最初の致死効果だけを打ち消す。死亡の公開や継承、後追いも発生しない。
+    if (rescue?.target === id && !rescue.used) {
+      rescue.used = true;
+      return;
+    }
     p.isAlive = false;
     const roleId = this.getEffectiveRole(id);
     const role = ROLES[roleId];
@@ -224,7 +229,7 @@ class GameState {
       const loverId = this.loversIds[0] === id ? this.loversIds[1] : this.loversIds[0];
       const lover = this.getPlayerById(loverId);
       if (lover && lover.isAlive) {
-        this.killPlayer(loverId, 'lover_death');
+        this.killPlayer(loverId, 'lover_death', rescue);
       }
     }
 
@@ -235,10 +240,13 @@ class GameState {
       );
       if (slave) {
         p.isAlive = true;
-        this.killPlayer(slave.id, 'slave_protection');
+        this.killPlayer(slave.id, 'slave_protection', rescue);
         return;
       }
     }
+
+    // 身代わりで助かった人には死因を残さない。個人の勝敗に使うためプレイヤーと一緒に保存する。
+    p.deathCause = cause;
 
     // Handle seer apprentice inheritance
     if (roleId === 'seer') {
@@ -253,12 +261,12 @@ class GameState {
 
     // Handle immoralist linked to fox
     if (roleId === 'fox') {
-      this.foxAlive = false;
+      this.foxAlive = this.getAliveByRole('fox').length > 0;
       const immoralist = this.players.find(im =>
         im.isAlive && this.getEffectiveRole(im.id) === 'immoralist'
       );
       if (immoralist) {
-        this.killPlayer(immoralist.id, 'immoralist_bond');
+        this.killPlayer(immoralist.id, 'immoralist_bond', rescue);
       }
     }
 
@@ -270,6 +278,8 @@ class GameState {
     const p = this.getPlayerById(playerId);
     if (p) {
       p.isAlive = true;
+      delete p.deathCause;
+      if (this.getEffectiveRole(playerId) === 'fox') this.foxAlive = true;
       this.suspendedPlayers = this.suspendedPlayers.filter(id => id !== playerId);
     }
   }
@@ -333,7 +343,9 @@ class GameState {
       const role = ROLES[this.getEffectiveRole(p.id)];
       return role && role.team === "village";
     }).length;
-    const foxAlive = this.foxAlive && alive.some(p => this.getEffectiveRole(p.id) === 'fox');
+    // 旧版では最初の妖狐が死んだ時点で foxAlive が false になっていた。再開時も実際の生存者を優先する。
+    const foxAlive = alive.some(p => this.getEffectiveRole(p.id) === 'fox');
+    this.foxAlive = foxAlive;
 
     // Lover win: only the two lovers remain (checked first — highest priority)
     if (this.loversIds.length === 2) {

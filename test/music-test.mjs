@@ -93,7 +93,20 @@ finishDecoding();
 await tick();
 assert.ok(!starts.some(source => source.buffer.endsWith('/council.mp3')), '古いデコード結果を捨てる');
 assert.equal(starts.at(-1).loop, true);
+const firstPass = requests.length;
+player.setHidden(true);
+player.select('midnight');
+player.select('council');
+player.select('manor');
+assert.equal(requests.length, firstPass, '非表示中に進んだ場面は取得しない');
+player.setHidden(false);
+await tick();
+assert.ok(starts.at(-1).buffer.endsWith('/manor.mp3'));
+assert.equal(requests.length, firstPass, '再生実績のある曲は再取得しない');
+player.setHidden(true);
+player.select('midnight');
 player.setVolume(0);
+player.setHidden(false);
 assert.equal(statuses.at(-1), 'idle');
 player.select('midnight');
 assert.ok(!requests.some(url => url.endsWith('/midnight.mp3')));
@@ -104,6 +117,25 @@ starts.at(-1).onended();
 assert.equal(statuses.at(-1), 'ended');
 player.dispose();
 assert.equal(context.state, 'closed');
+
+let corrupt = true;
+const retry = new MusicPlayer(status => statuses.push(status));
+const before = requests.length;
+const decode = globalThis.AudioContext.prototype.decodeAudioData;
+globalThis.AudioContext.prototype.decodeAudioData = async function(name) {
+  if (corrupt) throw new Error('invalid audio file');
+  return decode.call(this, name);
+};
+retry.start('manor', 30);
+await tick();
+assert.equal(statuses.at(-1), 'error');
+corrupt = false;
+retry.start('manor', 30);
+await tick();
+assert.equal(requests.length, before + 2, 'デコード失敗時は再試行でダウンロードし直す');
+assert.equal(statuses.at(-1), 'playing');
+retry.dispose();
+globalThis.AudioContext.prototype.decodeAudioData = decode;
 
 // A single media element is reused where Web Audio isn't available.
 delete globalThis.AudioContext;

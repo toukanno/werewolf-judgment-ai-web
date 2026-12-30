@@ -87,6 +87,50 @@ function parseReply(raw) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
+// 同じ能力でも判定の権限は役職によって異なる（例: 賢狼と通常の人狼）。
+const NIGHT_REPORTS = new Map([
+  ["seer", ["divine", "占い結果"]],
+  ["medium", ["medium", "霊能結果"]],
+  ["sage", ["sageDiv", "賢者の調査結果"]],
+  ["detective", ["investigate", "名探偵の調査結果"]],
+  ["paladin", ["paladinCheck", "聖騎士の判定"]],
+  ["housekeeper", ["housekeep", "家ごとの訪問者"]],
+  ["wiseWolf", ["wiseWolf", "襲撃時に知った役職"]],
+]);
+
+function ownNightReport(player, state, roleId) {
+  const report = NIGHT_REPORTS.get(roleId);
+  if (!report) return "";
+  const [type, label] = report;
+  const lines = [];
+  for (const [id, reading] of Object.entries(player.readings || {})) {
+    if (reading?.type !== type || reading.target !== id || !Number.isSafeInteger(reading.day) ||
+        reading.day < 1 || reading.day >= state.day) continue;
+    const target = state.getPlayerById(id);
+    if (!target) continue;
+
+    let value;
+    if (type === "housekeep") {
+      if (!Array.isArray(reading.visitors)) continue;
+      const names = reading.visitors.map(visitor => state.getPlayerById(visitor)?.name);
+      if (names.some(name => !name)) continue;
+      value = names.join("・") || "訪問者なし";
+    } else if (type === "divine" || type === "medium" || type === "paladinCheck") {
+      if (reading.result !== "werewolf" && reading.result !== "village") continue;
+      const positive = reading.result === "werewolf";
+      value = type === "paladinCheck"
+        ? (positive ? "人狼陣営" : "人狼陣営ではない")
+        : (positive ? "人狼" : "村人");
+    } else {
+      // 変身後の役職を参照せず、調査当時に判明した役職だけを伝える。
+      if (typeof reading.result !== "string" || !Object.hasOwn(ROLES, reading.result)) continue;
+      value = ROLES[reading.result].name;
+    }
+    lines.push(`${target.name}: ${value}（${reading.day}日目の夜）`);
+  }
+  return `${label}: ${lines.join("、") || "(なし)"}\n`;
+}
+
 class OpenRouterAI {
   constructor(apiKey, apiType = "openrouter") {
     this.apiKey = apiKey;
@@ -197,13 +241,9 @@ class OpenRouterAI {
     let privateInfo = "";
     const allies = state.getKnownWerewolves(player.id).map(p => p.name).join("、");
     if (allies) privateInfo = `人狼仲間: ${allies}\n`;
-    if (effectiveRole === "seer") {
-      const divined = Object.entries(player.readings || {}).flatMap(([id, reading]) => {
-        if (reading?.type !== "divine" || !["werewolf", "village"].includes(reading.result)) return [];
-        const target = state.getPlayerById(id);
-        return target ? [`${target.name}: ${reading.result === "werewolf" ? "人狼" : "村人"}`] : [];
-      }).join("、");
-      privateInfo = `占い結果: ${divined || "(なし)"}\n`;
+    privateInfo += ownNightReport(player, state, effectiveRole);
+    if (effectiveRole === "wiseWolf") {
+      privateInfo += "自分が賢狼であること、人狼の仲間、襲撃先とその役職は秘密です。発言で公開しないでください。\n";
     }
 
     return `あなたは人狼ゲームのプレイヤーです。
@@ -293,18 +333,23 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       const targetList = availableTargets.map(p => p.name).join("、");
       const ability = role.ability;
 
-      let actionName = "";
-      if (ability === "divine") actionName = "占い";
-      else if (ability === "guard") actionName = "護衛";
-      else if (ability === "attack") actionName = "襲撃";
-      else if (ability === "heal") actionName = "治癒";
-      else if (ability === "poison") actionName = "毒殺";
-      else actionName = role.name;
+      const choice = {
+        divine: "占う相手",
+        guard: "護衛する相手",
+        attack: "襲撃する相手",
+        heal: "治療する相手",
+        poison: "毒を使う相手",
+        witch: "倒れた場合に蘇生薬で助ける相手",
+        housekeep: "訪問者を調べる家",
+        investigate: "役職を調べる相手",
+        sageDiv: "役職を調べる相手",
+        paladinCheck: "人狼陣営かどうか調べる相手",
+      }[ability] || `${role.name}の能力を使う対象`;
 
       const prompt = this._buildPrompt(
         player,
         state,
-        `夜間に${actionName}する対象を選んでください。候補: ${targetList}。target に対象者の名前を入れてください。`,
+        `今夜、${choice}を選んでください。候補: ${targetList}。target に対象者の名前を入れてください。`,
         "target"
       );
 

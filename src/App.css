@@ -210,6 +210,20 @@ select.input-field {
 
 /* Role Selector */
 .role-selector { display: flex; flex-direction: column; gap: 12px; }
+.role-search {display:flex;align-items:center;gap:8px}
+.role-search .input-field {min-width:0;flex:1;font-size:16px}
+.role-search .preset-btn {flex:none;min-height:44px}
+.role-list {max-height:clamp(210px,42dvh,440px);overflow:auto;scrollbar-color:var(--gold-dark) var(--surface)}
+.role-list .role-section {margin-bottom:8px;padding:8px}
+.role-list .role-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.role-list .role-card {min-width:0;font-size:13px;padding:4px 5px;border-width:1px 1px 1px 3px}
+.role-list .role-name {white-space:normal;overflow-wrap:anywhere}
+.role-list .role-name small {display:block;color:var(--text2);font-size:11px}
+.role-list .role-controls {margin-left:auto}
+.role-list .role-btn {width:36px;height:38px;font-size:16px}
+.role-list .role-btn:disabled {opacity:.45}
+.composition-summary p {margin-top:6px;color:var(--gold-light);line-height:1.6}
+.reveal-body .role-name {white-space:normal;overflow-wrap:anywhere}
 .role-section {
   background: rgba(0,0,0,0.3);
   border: 1px solid rgba(212,160,64,0.12);
@@ -490,6 +504,10 @@ select.input-field {
 /* Night Action */
 .night-action-container { display: flex; flex-direction: column; gap: 12px; }
 .night-action-container h3 { font-size: 13px; color: var(--blue); text-align: center; }
+.potion-actions {display:flex;gap:6px}
+.potion-actions .btn {flex:1;padding:10px 3px;min-height:44px}
+.night-action-container:has(.potion-actions) {gap:4px}
+.night-action-container:has(.potion-actions) .vote-instructions {margin:0;font-size:13px}
 .target-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -789,6 +807,9 @@ body {background:var(--bg) url(/moon.jpg) center 38%/cover fixed}
 .chat-input {min-width:0}
 .action-buttons .btn {min-height:44px}
 .btn-co {flex:0 0 33%;padding:8px}
+.btn-assassin {flex:0 0 auto;padding-inline:10px;color:var(--gold-light);border:1px solid var(--gold-dark)}
+.action-buttons:has(.btn-assassin) .btn-advance {padding-inline:4px;letter-spacing:0;font-size:14px}
+.co-menu p {font-size:14px;line-height:1.65;color:var(--text2)}
 .vote-grid,.target-grid {grid-template-columns:repeat(auto-fit,minmax(72px,1fr));max-height:26dvh;overflow:auto}
 .vote-btn,.target-btn {padding:6px;min-width:0}
 .vote-avatar,.target-avatar,.result-avatar {width:40px;height:40px}
@@ -800,6 +821,19 @@ body {background:var(--bg) url(/moon.jpg) center 38%/cover fixed}
 .reveal-header {background:#111825;border-bottom-color:var(--gold-dark)}
 .reveal-header h2 {color:var(--gold-light)}
 .reveal-body .role-description {font-size:14px}
+.role-reveal-card {width:352px}
+.role-allies {margin-top:12px;font-size:14px;color:var(--gold-light);font-weight:700;overflow-wrap:anywhere}
+.role-roster {margin:0 18px;padding-top:12px;border-top:1px solid var(--gold-dark);text-align:center}
+.role-roster h3 {font:700 14px var(--serif);color:var(--gold-light);letter-spacing:.1em}
+.role-roster p,.outcome-note {margin-top:6px;line-height:1.6;font-size:13px}
+.role-roster p:last-child,.outcome-note {color:var(--text2)}
+.role-roster p:last-child {font-size:12px;word-break:keep-all;text-wrap:balance}
+@media(max-height:650px){
+  .reveal-body {padding:12px 16px}
+  .reveal-body .team-name {margin-bottom:6px}
+  .reveal-body .role-portrait {width:56px;height:56px;margin-bottom:2px}
+  .reveal-header,.reveal-footer {padding:10px 16px}
+}
 @media(max-width:520px){
   .screen-lobby,.screen-result {padding:10px}
   .lobby-container,.result-container {padding:16px;gap:13px}

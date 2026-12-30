@@ -1998,6 +1998,9 @@ function validateComposition(composition) {
   let werewolfCount = 0;
   let attackingWolfCount = 0;
   let foxCount = 0;
+  let zombieCount = 0;
+  let zombieTeam = 0;
+  let loverTeam = 0;
 
   Object.entries(composition).forEach(([roleId, count]) => {
     const role = ROLES[roleId];
@@ -2015,6 +2018,11 @@ function validateComposition(composition) {
       if (role.ability === 'attack') attackingWolfCount += num;
     } else if (role.team === TEAMS.FOX) {
       foxCount += num;
+    } else if (role.team === TEAMS.ZOMBIE) {
+      zombieTeam += num;
+      if (roleId === 'zombie') zombieCount += num;
+    } else if (role.team === TEAMS.LOVER) {
+      loverTeam += num;
     }
   });
 
@@ -2032,6 +2040,25 @@ function validateComposition(composition) {
 
   if (villageCount === 0) {
     return { isValid: false, playerCount, error: '村人が必要です' };
+  }
+
+  // checkWinCondition と同じ人数で判定する。狂人などの協力者は襲撃する人狼に数えない。
+  if (attackingWolfCount >= villageCount) {
+    return { isValid: false, playerCount, error: '村人陣営の人数を、襲撃できる人狼より多くしてください' };
+  }
+
+  if (zombieCount >= villageCount + attackingWolfCount) {
+    return { isValid: false, playerCount, error: 'ゾンビを村人陣営と襲撃できる人狼の合計より少なくしてください' };
+  }
+
+  if (foxCount && !(composition.fox > 0)) {
+    return { isValid: false, playerCount, error: '妖狐陣営の勝利には「妖狐」を1人以上入れてください' };
+  }
+  if (zombieTeam && !zombieCount) {
+    return { isValid: false, playerCount, error: 'ゾンビ陣営の勝利には「ゾンビ」を1人以上入れてください' };
+  }
+  if (loverTeam && Number(composition.lover) !== 2) {
+    return { isValid: false, playerCount, error: '恋人陣営には「恋人」を2人入れてください' };
   }
 
   return { isValid: true, playerCount, villageCount, werewolfCount, foxCount };

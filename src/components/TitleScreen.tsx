@@ -24,7 +24,7 @@ export function TitleScreen({ onStart, onGuide, savedGame, onResume, resumeError
         <div className="title-actions">
           {savedGame && (
             <>
-              <button className="btn btn-primary btn-large" onClick={onResume} aria-describedby="last-game">
+              <button className="btn btn-primary btn-large" onClick={onResume} aria-label="続きから" aria-describedby="last-game">
                 続きから
               </button>
               <p id="last-game">
@@ -38,7 +38,7 @@ export function TitleScreen({ onStart, onGuide, savedGame, onResume, resumeError
             {savedGame ? '新しい村を始める' : 'ゲームを始める'}
           </button>
           <button className="btn btn-ghost" onClick={onGuide}>
-            AI設定ガイド
+            遊び方・AI設定
           </button>
         </div>
         <div className="title-footer">

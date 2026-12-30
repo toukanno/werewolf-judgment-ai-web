@@ -3,20 +3,47 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { useAI } from '../src/hooks/useAI.ts';
+import { GameState } from '../src/game/state.js';
+import { GameLogic } from '../src/game/logic.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function mountWith(gameLogic, alive) {
+function mountWith(gameLogic, alive, state) {
   let ai;
   renderToString(createElement(() => {
     ai = useAI({
-      gameState: { getAlive: () => alive, getEffectiveRole: id => (id === 'w' ? 'werewolf' : 'seer') },
+      gameState: state ?? { getAlive: () => alive, getEffectiveRole: id => (id === 'w' ? 'werewolf' : 'seer') },
       gameLogic,
       addMessage: () => {}, setAiSpeaking: () => {}, setSpeakerIndex: () => {}, addSystemMessage: () => {},
     });
     return null;
   }));
   return ai;
+}
+
+{
+  const state = new GameState();
+  state.players = ['witch', 'werewolf', 'villager', 'housekeeper', 'seer'].map((role, i) => ({
+    id: role, role, name: ['エリ', 'ハル', 'ケイ', 'カナ', 'サキ'][i], isAlive: true, isHuman: role === 'villager',
+  }));
+  const logic = new GameLogic(state, { getNightAction: async () => 'villager' });
+  const ai = mountWith(logic, null, state);
+  const actors = {};
+  const first = await ai.getAiNightActions(actors);
+  assert.equal(first.witchRevive, 'villager');
+  assert.equal(actors.witchRevive, 'witch');
+  assert.equal(actors.housekeep, 'housekeeper');
+  assert.deepEqual(logic.resolveNight(first, actors).killed, []);
+  assert.deepEqual(state.getPlayerById('housekeeper').readings.villager.visitors, ['witch', 'werewolf', 'seer']);
+  state.day = 2;
+  assert.equal((await ai.getAiNightActions()).witchPoison, undefined);
+  state.recordStatement({ sender: 'seer', type: 'statement', content: '【占い師CO】ハルさんは【人狼】でした。' });
+  const second = await ai.getAiNightActions(actors);
+  assert.equal(second.witchPoison, 'werewolf');
+  assert.equal(actors.witchPoison, 'witch');
+  state.getPlayerById('witch').isHuman = true;
+  assert.equal((await ai.getAiNightActions()).witchPoison, undefined);
+  console.log('✓ 魔女AIの蘇生と公開情報からの毒薬判断、家政婦の訪問記録');
 }
 
 function mount() {

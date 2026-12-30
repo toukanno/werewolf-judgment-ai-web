@@ -7,11 +7,12 @@ import { ROLES, TEAM_INFO } from '../data/roles.js';
 interface Props {
   game: any;
   isHumanWin: boolean;
+  condition?: string;
   onRestart: () => void;
   onBackToTitle: () => void;
 }
 
-export function ResultScreen({ game, isHumanWin, onRestart, onBackToTitle }: Props) {
+export function ResultScreen({ game, isHumanWin, condition, onRestart, onBackToTitle }: Props) {
   const { state } = game;
   const { gameState, winner, messages } = state;
 
@@ -42,6 +43,7 @@ export function ResultScreen({ game, isHumanWin, onRestart, onBackToTitle }: Pro
           <p className={`result-subtitle ${isHumanWin ? 'win' : 'lose'}`}>
             {isHumanWin ? '🎉 あなたの勝利！' : '💀 あなたの敗北...'}
           </p>
+          {condition && <p className="outcome-note">あなたの勝利条件　{condition}</p>}
         </div>
 
         {messages.length > 0 && (
@@ -70,10 +72,10 @@ export function ResultScreen({ game, isHumanWin, onRestart, onBackToTitle }: Pro
                   <Portrait className="result-avatar" id={p.id} />
                   <div className="result-info">
                     <span className="result-name">{p.name}{p.isHuman ? ' (あなた)' : ''}</span>
-                    <span className="result-role" style={{ color: role?.color }}>
+                    <span className="result-role" style={{ color: `color-mix(in srgb, ${role?.color}, white 42%)` }}>
                       {p.role !== role?.id && <>{ROLES[p.role]?.name} → </>}{role?.icon} {role?.name}
                     </span>
-                    <span className="result-team" style={{ color: teamInfo?.displayColor }}>
+                    <span className="result-team" style={{ color: `color-mix(in srgb, ${teamInfo?.displayColor}, white 42%)` }}>
                       {teamInfo?.name}
                     </span>
                   </div>

@@ -1,11 +1,12 @@
 import { Portrait } from './Portrait';
 import { MusicButton } from './MusicButton';
+import { RoleEditor } from './RoleEditor';
 import { useState, useCallback, useRef } from 'react';
 import { OpenRouterAI } from '../ai/openrouter.js';
 import type { GameConfig, ApiProvider, RoomRules } from '../types';
 import { DEFAULT_ROOM_RULES } from '../game/rules.js';
 // @ts-ignore
-import { ROLES, DEFAULT_PRESETS, ROLE_CATEGORIES, TEAM_INFO, validateComposition, getCompositionText } from '../data/roles.js';
+import { DEFAULT_PRESETS, validateComposition, getCompositionText } from '../data/roles.js';
 
 interface Props {
   onStartGame: (config: GameConfig) => void;
@@ -110,13 +111,6 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
   const comp = getComposition();
   const validation = preset === 'custom' ? checkComposition(comp) : { isValid: true, playerCount };
 
-  // Group roles by category
-  const rolesByCategory: Record<string, any[]> = {};
-  ROLE_CATEGORIES.forEach((cat: string) => {
-    const roles = Object.values(ROLES).filter((r: any) => r.category === cat);
-    if (roles.length > 0) rolesByCategory[cat] = roles;
-  });
-
   return (
     <div className="screen screen-lobby">
       <div className="lobby-container">
@@ -165,6 +159,7 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
               <button
                 key={p}
                 className={`preset-btn ${preset === p ? 'active' : ''}`}
+                aria-pressed={preset === p}
                 onClick={() => handlePresetChange(p)}
               >
                 {p === 'standard' ? 'スタンダード' : p === 'advanced' ? '上級' : 'カスタム'}
@@ -182,34 +177,14 @@ export function LobbyScreen({ onStartGame, onBack }: Props) {
 
         {preset === 'custom' && (
           <div className="role-selector">
-            {Object.entries(rolesByCategory).map(([category, roles]) => (
-              <div key={category} className="role-section">
-                <h4 className="team-header">{category}</h4>
-                <div className="role-cards">
-                  {(roles as any[]).map(role => (
-                    <div
-                      key={role.id}
-                      className="role-card"
-                      style={{ borderColor: role.color }}
-                    >
-                      <span className="role-icon">{role.icon}</span>
-                      <span className="role-name" style={{ color: role.color }}>{role.name}</span>
-                      <div className="role-controls">
-                        <button className="role-btn" onClick={() => handleRoleCountChange(role.id, -1)}>−</button>
-                        <span className="role-count">{customComposition[role.id] || 0}</span>
-                        <button className="role-btn" onClick={() => handleRoleCountChange(role.id, 1)}>+</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-            <div className="composition-summary">
+            <RoleEditor counts={customComposition} size={playerCount} onChange={handleRoleCountChange} />
+            <div className="composition-summary" role="status">
               <span className={validation.isValid ? 'valid-icon' : 'invalid-icon'}>
                 {validation.isValid ? '✓' : '✗'}
               </span>
-              合計: {Object.values(customComposition).reduce((a: number, b: number) => a + b, 0)}人
+              合計 {Object.values(customComposition).reduce((a: number, b: number) => a + b, 0)} / {playerCount}人
               {!validation.isValid && <span className="error-text"> - {(validation as any).error}</span>}
+              <p>{getCompositionText(comp)}</p>
             </div>
           </div>
         )}

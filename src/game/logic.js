@@ -6,13 +6,26 @@
 /** resolveNight が処理できる能力。ここに無い能力は、対象を選んでも何も起きない。 */
 const NIGHT_ABILITIES = new Set([
   'guard', 'trap', 'heal', 'bless', 'attack', 'divine', 'sageDiv', 'fakeDivine', 'weakDivine',
-  'sorcery', 'investigate', 'paladinCheck', 'frame', 'flee', 'gift',
+  'sorcery', 'investigate', 'paladinCheck', 'frame', 'flee', 'gift', 'witch', 'housekeep',
 ]);
 
 class GameLogic {
   constructor(state, ai) {
     this.state = state;
     this.ai = ai;
+  }
+
+  assassinate(actorId, targetId) {
+    const state = this.state;
+    const alive = state.getAlive();
+    const assassin = alive.find(p => p.id === actorId);
+    if (state.phase !== 'day' || state.isGameOver || !assassin || assassin.usedAssassination ||
+        state.getEffectiveRole(actorId) !== 'assassin' || actorId === targetId ||
+        !alive.some(p => p.id === targetId)) return [];
+    assassin.usedAssassination = true;
+    state.assassinUsed = true;
+    state.killPlayer(targetId, 'assassination');
+    return alive.filter(p => !p.isAlive);
   }
 
   getVoteTargets(voterId, candidateIds = null) {
@@ -125,10 +138,59 @@ class GameLogic {
     }
   }
 
+  getWitchActions() {
+    const actions = [];
+    if (this.state.witchPotions.revive) actions.push('witchRevive');
+    if (this.state.day >= 2 && this.state.witchPotions.poison) actions.push('witchPoison');
+    return actions;
+  }
+
+  // 夜の開始時点で、最終的に採用された行動者と対象の組を確認する。
+  // 旧来の行動者指定なしの入力も処理するが、訪問者の正体は推測しない。
+  prepareNightActions(submitted, actors) {
+    const actions = { ...submitted };
+    const available = this.getWitchActions();
+    const both = actions.witchRevive && actions.witchPoison;
+    for (const key of ['witchRevive', 'witchPoison']) {
+      if (both || !available.includes(key)) delete actions[key];
+    }
+
+    const visitors = new Set();
+    let housekeeper;
+    for (const [key, target] of Object.entries(actions)) {
+      let actorId = actors[key];
+      if (!Object.hasOwn(actors, key)) {
+        if (key !== 'housekeep') continue;
+        const keepers = this.state.getAliveByRole('housekeeper');
+        if (keepers.length === 1) actorId = keepers[0].id;
+      }
+      const ability = available.includes(key) ? 'witch' : key;
+      const actor = this.state.getPlayerById(actorId);
+      if (!actor || key === 'witch' || ROLES[this.state.getEffectiveRole(actorId)]?.ability !== ability) {
+        delete actions[key];
+        continue;
+      }
+      const targets = this.getNightTargets(actorId);
+      const eligible = id => targets.some(player => player.id === id);
+      if (key === 'attack' && Array.isArray(target)) {
+        actions.attack = target.filter(eligible);
+      } else if (!eligible(target)) {
+        delete actions[key];
+        continue;
+      }
+      if (key === 'housekeep') housekeeper = actor;
+      else if (key === 'attack' && this.state.sickWolves.length) continue;
+      else if ([].concat(actions[key]).includes(actions.housekeep)) visitors.add(actorId);
+    }
+    return { actions, housekeeper, visitors };
+  }
+
   /**
    * Resolve all night actions in proper order
    */
-  resolveNight(actions) {
+  resolveNight(submitted, actors = {}) {
+    const { actions, housekeeper, visitors } = this.prepareNightActions(submitted, actors);
+    const rescue = { target: actions.witchRevive, used: false };
     const result = {
       killed: [],
       guarded: null,
@@ -153,6 +215,10 @@ class GameLogic {
       divine: this.state.getAliveByRole('seer'),
       fakeDivine: this.state.getAliveByRole('fakeSeer'),
       sageDiv: this.state.getAliveByRole('sage'),
+      investigate: this.state.getAliveByRole('detective'),
+      paladinCheck: this.state.getAliveByRole('paladin'),
+      wiseWolf: this.state.getAliveByRole('wiseWolf'),
+      housekeep: housekeeper ? [housekeeper] : [],
       medium: this.state.getAliveByRole('medium'),
     };
 
@@ -178,11 +244,8 @@ class GameLogic {
 
       // Same person healed 2 nights in a row dies
       if (lastDay === day - 1) {
-        this.state.killPlayer(actions.heal, 'overhealed');
-        // Include in killed so the morning announcement (and witch
-        // revive targeting) sees this death like any other night death.
-        result.killed.push(actions.heal);
-        result.events.push({ type: 'heal_death', target: actions.heal });
+        this.state.killPlayer(actions.heal, 'overhealed', rescue);
+        if (!this.state.getPlayerById(actions.heal)?.isAlive) result.events.push({ type: 'heal_death', target: actions.heal });
       } else {
         result.healed.push(actions.heal);
         this.state.healTargets[actions.heal] = day;
@@ -208,7 +271,7 @@ class GameLogic {
         attackTargets = [attackTargets];
       }
       if (attackTargets && attackTargets.length > 0) {
-        const attackResult = this.resolveAttack(attackTargets, result);
+        const attackResult = this.resolveAttack(attackTargets, result, rescue);
         result.killed.push(...attackResult.killed);
         result.events.push(...attackResult.events);
       }
@@ -224,9 +287,8 @@ class GameLogic {
 
         // Fox dies if divined
         if (this.state.getEffectiveRole(actions.divine) === 'fox') {
-          this.state.foxAlive = false;
-          this.state.killPlayer(actions.divine, 'divined');
-          result.events.push({ type: 'fox_death', target: actions.divine });
+          this.state.killPlayer(actions.divine, 'divined', rescue);
+          if (!target.isAlive) result.events.push({ type: 'fox_death', target: actions.divine });
         }
 
         result.events.push({ type: 'divine', target: actions.divine, result: result.divineResult });
@@ -294,18 +356,7 @@ class GameLogic {
     }
 
     // 12. Witch potions
-    if (actions.witchRevive && this.state.witchPotions.revive && result.killed.length > 0) {
-      const targetId = actions.witchRevive;
-      this.state.witchPotions.revive = false;
-      if (result.killed.includes(targetId)) {
-        this.state.revivePlayer(targetId);
-        // Remove revived player from killed list so result reflects final state
-        result.killed = result.killed.filter(id => id !== targetId);
-        result.events.push({ type: 'witch_revive', target: targetId });
-      }
-    }
-
-    if (actions.witchPoison && this.state.witchPotions.poison && this.state.day >= 2) {
+    if (actions.witchPoison && this.state.getAlive().some(p => p.id === actions.witchPoison)) {
       const targetId = actions.witchPoison;
       this.state.witchPotions.poison = false;
       this.state.killPlayer(targetId, 'witch_poison');
@@ -318,13 +369,18 @@ class GameLogic {
         // Fled to a werewolf — fugitive dies
         const fugitive = this.state.players.find(p => this.state.getEffectiveRole(p.id) === 'fugitive' && p.isAlive);
         if (fugitive) {
-          this.state.killPlayer(fugitive.id, 'flee');
-          result.events.push({ type: 'flee_death', target: fugitive.id });
+          this.state.killPlayer(fugitive.id, 'flee', rescue);
+          if (!fugitive.isAlive) result.events.push({ type: 'flee_death', target: fugitive.id });
         }
       }
     }
 
-    // killed に入っていない夜の死亡を追加する。魔女の処理後なので、蘇生対象は変わらない。
+    if (rescue.used) {
+      this.state.witchPotions.revive = false;
+      result.events.push({ type: 'witch_revive', target: rescue.target });
+    }
+    // 朝の告知は、後追いや蘇生を含むすべての処理後に死亡している人だけ。
+    result.killed = result.killed.filter(id => !this.state.getPlayerById(id).isAlive);
     for (const id of aliveAtDusk) {
       if (!this.state.getPlayerById(id).isAlive && !result.killed.includes(id)) result.killed.push(id);
     }
@@ -349,12 +405,20 @@ class GameLogic {
       }
     }
 
-    // 同じ能力の指定は一夜に一つしか残らない。行動者を特定できないときは
-    // 別の人の調査結果を渡さない。霊能だけは全員が同じ処刑結果を知る。
+    if (housekeeper) {
+      // 行動順から能力を推測できないように席順で返す。
+      const ids = this.state.players.filter(p => visitors.has(p.id)).map(p => p.id);
+      result.events.push({ type: 'housekeep', target: actions.housekeep, visitors: ids });
+    }
+
+    // 行動者を特定できないときは別の人の調査結果を渡さない。
+    // 霊能者は処刑結果、賢狼は共通の襲撃先の役職を全員が知る。
     for (const event of result.events) {
       const readers = readersAtDusk[event.type];
-      if (!readers || (readers.length > 1 && event.type !== 'medium')) continue;
+      if (!readers) continue;
       for (const player of readers) {
+        if (readers.length > 1 && event.type !== 'medium' && event.type !== 'wiseWolf' &&
+            actors[event.type] !== player.id) continue;
         player.readings ??= {};
         player.readings[event.target] = { day: this.state.day, ...event };
       }
@@ -366,13 +430,20 @@ class GameLogic {
   /**
    * Resolve werewolf attack with all interactions
    */
-  resolveAttack(attackTargets, result) {
+  resolveAttack(attackTargets, result, rescue) {
     const killed = [];
     const events = [];
+    const hasWiseWolf = this.state.getAliveByRole('wiseWolf').length > 0;
 
     for (const targetId of new Set(attackTargets)) {
       // 先の処理で死亡した人と、仮死中の人は襲撃できない
-      if (!this.state.getAlive().some(player => player.id === targetId)) continue;
+      const target = this.state.getAlive().find(player => player.id === targetId);
+      if (!target) continue;
+
+      // 護衛の成否にかかわらず、襲撃によって変身する前の役職を知る。
+      if (hasWiseWolf) {
+        events.push({ type: 'wiseWolf', target: targetId, result: this.state.getEffectiveRole(targetId) });
+      }
 
       // Guard blocks attack
       if (targetId === result.guarded) {
@@ -396,7 +467,8 @@ class GameLogic {
       if (targetId === this.state.trapTarget) {
         const attackingWolves = this.state.getAliveWerewolves();
         for (const wolf of attackingWolves) {
-          this.state.killPlayer(wolf.id, 'trap');
+          this.state.killPlayer(wolf.id, 'trap', rescue);
+          if (wolf.isAlive) continue;
           killed.push(wolf.id);
           events.push({ type: 'trap_kill_wolf', target: wolf.id });
         }
@@ -408,6 +480,13 @@ class GameLogic {
       if (this.state.getEffectiveRole(targetId) === 'elder' && !this.state.elderUsedLife) {
         this.state.elderUsedLife = true;
         events.push({ type: 'elder_survives', target: targetId });
+        continue;
+      }
+
+      // 銀色の影は護衛などで防げなかった襲撃に一度だけ耐える。複数人でも個別に記録する。
+      if (this.state.getEffectiveRole(targetId) === 'silverShadow' && !target.silverShadowUsed) {
+        target.silverShadowUsed = true;
+        events.push({ type: 'silverShadow_survives', target: targetId });
         continue;
       }
 
@@ -431,8 +510,8 @@ class GameLogic {
         continue;
       }
 
-      // Zombie converts instead of killing
-      if (this.state.zombieIds.length > 0) {
+      // zombieIds は途中で感染した人の履歴。初期配役と死亡を含めて今の生存者から判定する。
+      if (this.state.getAliveByRole('zombie').length > 0) {
         this.state.convertToZombie(targetId);
         events.push({ type: 'zombie_convert', target: targetId });
         continue;
@@ -442,7 +521,8 @@ class GameLogic {
       if (this.state.getEffectiveRole(targetId) === 'wolfKiller') {
         const attackingWolves = this.state.getAliveWerewolves();
         for (const wolf of attackingWolves) {
-          this.state.killPlayer(wolf.id, 'wolfKiller_retaliate');
+          this.state.killPlayer(wolf.id, 'wolfKiller_retaliate', rescue);
+          if (wolf.isAlive) continue;
           killed.push(wolf.id);
           events.push({ type: 'wolfKiller_kill', target: wolf.id });
         }
@@ -467,15 +547,16 @@ class GameLogic {
           s.isAlive && this.state.getEffectiveRole(s.id) === 'slave'
         );
         if (slave) {
-          this.state.killPlayer(slave.id, 'slave_protection');
-          killed.push(slave.id);
+          this.state.killPlayer(slave.id, 'slave_protection', rescue);
+          if (!slave.isAlive) killed.push(slave.id);
           events.push({ type: 'noble_protected', target: targetId, actualVictim: slave.id });
           continue;
         }
       }
 
       // Standard kill
-      this.state.killPlayer(targetId, 'attack');
+      this.state.killPlayer(targetId, 'attack', rescue);
+      if (target.isAlive) continue;
       killed.push(targetId);
       events.push({ type: 'killed', target: targetId });
 
@@ -484,7 +565,8 @@ class GameLogic {
         const wolves = this.state.getAliveWerewolves();
         if (wolves.length > 0) {
           const wolf = wolves[Math.floor(Math.random() * wolves.length)];
-          this.state.killPlayer(wolf.id, 'nekomata_retaliate');
+          this.state.killPlayer(wolf.id, 'nekomata_retaliate', rescue);
+          if (wolf.isAlive) continue;
           killed.push(wolf.id);
           events.push({ type: 'nekomata_kill', target: wolf.id });
         }
@@ -503,6 +585,7 @@ class GameLogic {
     // 弟子は占い師の死後に役職が seer へ変わる。それまでは占えない
     if (roleId === 'seerApprentice') return [];
     if (role.ability === 'bless' && this.state.priestUsed) return [];
+    if (role.ability === 'witch' && !this.getWitchActions().length) return [];
 
     const excluded = new Set([playerId]);
     if (role.ability === 'guard' && !this.state.rules.allowConsecutiveGuard) excluded.add(this.state.lastGuardTarget);

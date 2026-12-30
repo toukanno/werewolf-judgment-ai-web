@@ -7,6 +7,9 @@ import { ChatMessageBubble, publicClaims } from './ChatMessage';
 import { VoteGrid } from './VoteGrid';
 import { NightAction } from './NightAction';
 import { RoleReveal } from './RoleReveal';
+import { privatePartners, startingRoster } from '../game/outcome';
+import { AssassinAction } from './AssassinAction';
+import { reportedWolf } from '../game/accusations';
 // @ts-ignore
 import { ROLES } from '../data/roles.js';
 
@@ -164,9 +167,38 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
     await aiRef.current.getAiReactions(coText);
   }, [gameState, humanAlive, addMessage]);
 
-  const handleAdvanceToVote = useCallback(() => {
-    if (gameState?.phase !== 'day') return;
+  const assassinate = useCallback((actor: Player, targetId: string) => {
+    const before = gameState.getAlive().filter((p: Player) => !p.isHuman);
+    const victims: Player[] = gameLogic.assassinate(actor.id, targetId);
+    if (!victims.length) return;
     aiRef.current.cancel();
+    for (const victim of victims) {
+      addSystemMessage(victim.id === targetId
+        ? `${victim.name}が暗殺されました`
+        : `${victim.name}も死亡しました`);
+    }
+    const winner = gameState.checkWinCondition();
+    if (winner) {
+      setGameOver(winner);
+      setTimeout(onGameEnd, 1500);
+    } else if (actor.isHuman) {
+      // A victim's pending line is discarded. Continue from the next living speaker.
+      const spoken = before.slice(0, Math.max(0, state.currentSpeakerIndex));
+      setSpeakerIndex(spoken.filter((p: Player) => p.isAlive).length);
+      setAiStatementsStarted(false);
+    }
+  }, [gameState, gameLogic, state.currentSpeakerIndex, setSpeakerIndex, addSystemMessage, setGameOver, onGameEnd]);
+
+  const handleAdvanceToVote = useCallback(() => {
+    if (gameState?.phase !== 'day' || gameState.isGameOver) return;
+    aiRef.current.cancel();
+    const assassin = gameState.getAliveByRole('assassin').find((p: Player & { usedAssassination?: boolean }) =>
+      !p.isHuman && !p.usedAssassination);
+    if (assassin && gameState.day >= 2) {
+      const target = reportedWolf(gameState.log, gameState.day, gameLogic.getVoteTargets(assassin.id), gameState.players);
+      if (target) assassinate(assassin, target);
+      if (gameState.isGameOver) return;
+    }
     gameState.phase = 'vote';
     setReply('');
     setInputText('');
@@ -174,7 +206,7 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
     setVoteTarget(null);
     setRunoffIds(null);
     addSystemMessage('【投票フェーズ】処刑する人を選んでください');
-  }, [gameState, setPhase, setRunoffIds, addSystemMessage]);
+  }, [gameState, gameLogic, assassinate, setPhase, setRunoffIds, addSystemMessage]);
 
   const resolveVoteRound = useCallback(async (selectedId: string | null) => {
     if (gameState?.phase !== 'vote' || !gameLogic || isResolvingVote.current) return;
@@ -264,7 +296,7 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
     void resolveVoteRound(null);
   }, [gameState, state.isGameOver, isProcessing, shouldAutoVote, resolveVoteRound]);
 
-  const handleNightConfirm = useCallback(async () => {
+  const handleNightConfirm = useCallback(async (potion?: 'witchRevive' | 'witchPoison') => {
     if (gameState?.phase !== 'night' || !gameLogic) return;
     // Guard against double-confirm (button mashing / auto-advance effect
     // racing a manual click): resolveNight must run once per night.
@@ -277,36 +309,39 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
       const h = gameState.getHuman();
       const humanRole = ROLES[gameState.getEffectiveRole(h.id)];
 
-      const actions: Record<string, string> = await aiRef.current.getAiNightActions();
+      const actors: Record<string, string> = {};
+      const actions: Record<string, string> = await aiRef.current.getAiNightActions(actors);
       if (!aiRef.current.isActive()) return;
 
       // Add human action only if alive and has ability
       const eligible: Player[] = gameLogic.getNightTargets(h.id);
-      if (humanRole && nightTarget && eligible.some(target => target.id === nightTarget)) {
-        actions[humanRole.ability] = nightTarget;
+      const ability = humanRole?.ability === 'witch' ? potion : humanRole?.ability;
+      if (ability && nightTarget && eligible.some(target => target.id === nightTarget)) {
+        actions[ability] = nightTarget;
+        actors[ability] = h.id;
       }
 
-      const result = gameLogic.resolveNight(actions);
+      const result = gameLogic.resolveNight(actions, actors);
 
       // Show results to human
-      if (h.isAlive && result.divineTarget && humanRole?.ability === 'divine') {
+      if (h.isAlive && result.divineTarget && actors.divine === h.id) {
         const targetPlayer = gameState.getPlayerById(result.divineTarget);
         addSystemMessage(`占い結果: ${targetPlayer?.name || '???'}は【${result.divineResult === 'werewolf' ? '人狼' : '村人'}】`);
       }
 
-      if (h.isAlive && result.sageTarget && humanRole?.ability === 'sageDiv') {
+      if (h.isAlive && result.sageTarget && actors.sageDiv === h.id) {
         const targetPlayer = gameState.getPlayerById(result.sageTarget);
         const targetRole = ROLES[result.sageResult];
         addSystemMessage(`調査結果: ${targetPlayer?.name || '???'}の役職は【${targetRole?.name || '???'}】`);
       }
 
-      if (h.isAlive && result.investigateTarget && humanRole?.ability === 'investigate') {
+      if (h.isAlive && result.investigateTarget && actors.investigate === h.id) {
         const targetPlayer = gameState.getPlayerById(result.investigateTarget);
         const targetRole = ROLES[result.investigateResult];
         addSystemMessage(`調査結果: ${targetPlayer?.name || '???'}の役職は【${targetRole?.name || '???'}】`);
       }
 
-      if (h.isAlive && result.paladinTarget && humanRole?.ability === 'paladinCheck') {
+      if (h.isAlive && result.paladinTarget && actors.paladinCheck === h.id) {
         const targetPlayer = gameState.getPlayerById(result.paladinTarget);
         addSystemMessage(`聖騎士の判定: ${targetPlayer?.name || '???'}は【${result.paladinResult === 'werewolf' ? '人狼陣営' : '人狼陣営ではない'}】`);
       }
@@ -320,7 +355,19 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
           addSystemMessage(`調査結果: ${name}の役職は【${ROLES[reading.result!]?.name || '???'}】`);
         } else if (reading.type === 'fakeDivine' || reading.type === 'weakDivine') {
           addSystemMessage(`占い結果: ${name}は【${reading.result === 'werewolf' ? '人狼' : '村人'}】`);
+        } else if (reading.type === 'housekeep' && actors.housekeep === h.id) {
+          const names = reading.visitors.map((id: string) => gameState.getPlayerById(id)?.name);
+          addSystemMessage(`家政婦の報告　${name}の家を訪れた人　${names.join('、') || 'なし'}`);
         }
+      }
+
+      if (h.isAlive && humanRole?.id === 'wiseWolf') {
+        const seen = result.events.find((event: NightEvent) => event.type === 'wiseWolf');
+        if (seen) addSystemMessage(`賢狼の調査　${gameState.getPlayerById(seen.target)?.name}の役職は【${ROLES[seen.result]?.name}】`);
+      }
+      if (h.isAlive && humanRole?.id === 'witch' && potion === 'witchRevive') {
+        const used = result.events.some((event: NightEvent) => event.type === 'witch_revive' && event.target === nightTarget);
+        addSystemMessage(used ? `蘇生薬で${gameState.getPlayerById(nightTarget)?.name}が復活しました` : '蘇生薬は消費しませんでした');
       }
 
       if (h.isAlive && result.mediumResult && humanRole?.ability === 'mediumDive') {
@@ -338,7 +385,7 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
           addSystemMessage(`${p?.name || '???'}が無残な姿で発見されました...`);
         });
       } else {
-        addSystemMessage('昨晩は誰も襲撃されませんでした');
+        addSystemMessage('昨晩の犠牲者はいませんでした');
       }
 
       const winner = gameState.checkWinCondition();
@@ -379,7 +426,11 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
     <div className={`screen screen-game ${isNightPhase ? 'night' : ''}`}>
       {/* Role Reveal Overlay */}
       {state.showRoleReveal && humanRole && (
-        <RoleReveal roleId={gameState.getEffectiveRole(human.id)} allowConsecutiveGuard={gameState.rules.allowConsecutiveGuard} onClose={() => showRoleReveal(false)} />
+        <RoleReveal roleId={gameState.getEffectiveRole(human.id)}
+          rules={gameState.rules} roster={startingRoster(gameState.players)}
+          allies={privatePartners(humanRole.id, gameState.players.filter((p: Player) => !p.isHuman),
+            gameState.getKnownWerewolves(human.id).map((ally: Player) => ally.name))}
+          onClose={() => showRoleReveal(false)} />
       )}
 
       {/* Header */}
@@ -393,7 +444,8 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
         <span className="alive-count">生存 {alive.length} / {gameState.players.length}</span>
         <div className="header-right">
           {!humanAlive && <span className="dead-badge">💀 観戦中</span>}
-          <button onClick={() => showRoleReveal(true)} className="role-badge" style={{ color: humanRole?.color }}>
+          <button onClick={() => showRoleReveal(true)} className="role-badge" style={{ color: `color-mix(in srgb, ${humanRole?.color}, white 42%)` }}
+            aria-haspopup="dialog" aria-label={`${humanRole?.name}・役職と村の編成を確認`}>
             {humanRole?.icon} {humanRole?.name}
           </button>
           <MusicButton onPause={isProcessing || state.isGameOver ? undefined : onPause} />
@@ -488,6 +540,10 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
                   <button className="btn btn-ghost">キャンセル</button>
                 </form>
               </dialog>
+              {humanRole?.id === 'assassin' && !human.usedAssassination && (
+                <AssassinAction targets={gameLogic.getVoteTargets(human.id)}
+                  onConfirm={id => assassinate(human, id)} />
+              )}
               <button className="btn btn-advance" onClick={handleAdvanceToVote} disabled={isProcessing}>
                 投票に進む →
               </button>
@@ -523,6 +579,8 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
           nightTargets.length > 0 ? (
             <NightAction
               role={gameState.getEffectiveRole(human.id)}
+              day={state.day}
+              potions={gameState.witchPotions}
               targets={nightTargets}
               allies={gameState.getKnownWerewolves(human.id).map((ally: Player) => ally.name)}
               disabled={isProcessing}
@@ -533,7 +591,7 @@ export function GameScreen({ game, onGameEnd, onPause }: Props) {
           ) : (
             <div className="night-skip">
               <p>この夜に選べる行動はありません</p>
-              <button className="btn btn-primary" onClick={handleNightConfirm} disabled={isProcessing}>
+              <button className="btn btn-primary" onClick={() => handleNightConfirm()} disabled={isProcessing}>
                 朝を待つ
               </button>
             </div>

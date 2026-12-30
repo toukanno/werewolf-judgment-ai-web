@@ -4,6 +4,7 @@ export interface Player {
   role: string;
   isHuman: boolean;
   isAlive: boolean;
+  deathCause?: string;
   personality: string | null;
   style: string | null;
   avatarColor: string;
@@ -76,6 +77,7 @@ export interface NightEvent {
   result?: string;
   accurate?: boolean;
   actualVictim?: string;
+  visitors?: string[];
 }
 
 export interface VoteRecord {

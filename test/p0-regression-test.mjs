@@ -110,7 +110,7 @@ print('\n=== 夜行動の合法性 ===');
   check(apprenticeLogic.getNightTargets('p').length === 2, '#61 占い師の死後は、継いだ弟子が占える');
 
   const unsupported = Object.values(ROLES).filter(r => r.nightAction && [
-    'witch', 'steal', 'haunt', 'watchdog', 'matchmake', 'housekeep', 'gamble', 'darkDivine', 'seal', 'zombieAttack', 'seduce', 'chooseLove',
+    'steal', 'haunt', 'watchdog', 'matchmake', 'gamble', 'darkDivine', 'seal', 'zombieAttack', 'seduce', 'chooseLove',
   ].includes(r.ability));
   check(unsupported.length > 0 && unsupported.every(r =>
     new GameLogic(village({ human: r.id, a: 'villager', w: 'werewolf' }), online()).getNightTargets('human').length === 0),

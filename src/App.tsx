@@ -8,7 +8,7 @@ import { ResultScreen } from './components/ResultScreen';
 import { GuideScreen } from './components/GuideScreen';
 import { MusicContext, useMusic } from './components/MusicButton';
 import { selectTrack } from './audio/music';
-import { ROLES } from './data/roles.js';
+import { playerOutcome } from './game/outcome';
 import './App.css';
 
 export default function App() {
@@ -17,10 +17,10 @@ export default function App() {
   const game = useGameState();
   const { gameState, winner, phase } = game.state;
   const human = gameState?.getHuman();
-  const won = !!winner && !!human && (winner === 'lover'
-    ? gameState.loversIds.includes(human.id)
-    : ROLES[gameState.getEffectiveRole(human.id)]?.team === winner);
-  const music = useMusic(selectTrack(screen, phase, won));
+  const outcome = winner && human
+    ? playerOutcome(human, gameState.getEffectiveRole(human.id), winner, gameState.loversIds)
+    : { won: false, condition: undefined };
+  const music = useMusic(selectTrack(screen, phase, outcome.won));
 
   const handleStartGame = useCallback((config: GameConfig) => {
     if (game.savedGame && !window.confirm('新しい村を始めると、保存中の対戦は上書きされます。始めますか？')) return;
@@ -61,7 +61,7 @@ export default function App() {
             onGuide={() => { music.start(); setScreen('guide'); }}
             savedGame={game.savedGame}
             onResume={() => {
-              if (game.savedGame && game.resumeGame()) {
+            if (game.savedGame && game.resumeGame()) {
                 music.start(selectTrack('game', game.savedGame.phase, false));
                 setScreen('game');
             } else setResumeError(true);
@@ -78,7 +78,8 @@ export default function App() {
         {screen === 'result' && (
           <ResultScreen
             game={game}
-            isHumanWin={won}
+            isHumanWin={outcome.won}
+            condition={outcome.condition}
             onRestart={handleRestart}
             onBackToTitle={handleBackToTitle}
           />
