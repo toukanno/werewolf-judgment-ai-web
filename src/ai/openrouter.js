@@ -5,14 +5,33 @@
 
 const AI_REQUEST_TIMEOUT_MS = 5000;
 
+/** 失敗の理由を、対戦中の画面に出す短い文にする */
+function describeFailure(error) {
+  if (error.name === "TimeoutError") return "オンラインAIから時間内に返事がなかった";
+  if (error.status === 401 || error.status === 403) return "APIキーが使えない";
+  if (error.status === 429) return "オンラインAIの利用上限に達した";
+  if (error.status === 404 || /model_(decommissioned|not_found)/.test(error.message)) return "オンラインAIのモデルが使えない";
+  return "オンラインAIにつながらない";
+}
+
 const AI_PROVIDER_CONFIGS = {
   groq: {
     url: "https://api.groq.com/openai/v1/chat/completions",
-    model: "llama-3.1-70b-versatile",
+    model: "openai/gpt-oss-120b",
     testUrl: "https://api.groq.com/openai/v1/models",
     headers: (key) => ({
       "Content-Type": "application/json",
       "Authorization": `Bearer ${key}`
+    }),
+    // 推論モデルなので、考える分で返事が途切れないように推論を軽くし、上限に余裕を持たせる
+    transformRequest: (messages, model, temperature, maxTokens) => ({
+      model,
+      messages,
+      temperature,
+      max_completion_tokens: maxTokens * 2,
+      reasoning_effort: "low",
+      include_reasoning: false,
+      response_format: { type: "json_object" }
     })
   },
   openrouter: {
@@ -73,7 +92,8 @@ class OpenRouterAI {
   }
 
   /**
-   * Test API key connection for given provider
+   * Test the API key, and that the model used in games is still offered.
+   * @returns {Promise<"ok" | "failed" | "model-unavailable">}
    */
   static async testConnection(apiKey, apiType = "openrouter") {
     try {
@@ -85,18 +105,31 @@ class OpenRouterAI {
       if (!res.ok) {
         const body = await res.text().catch(() => "");
         console.error(`[AI] testConnection failed (${res.status}):`, body);
+        return "failed";
       }
-      return res.ok;
+      const models = await res.json();
+      // 一覧に続きがあるときは、載っていなくても終了とは言い切れない
+      const isComplete = Array.isArray(models?.data) && !models.has_more;
+      return isComplete && !models.data.some(m => m.id === cfg.model) ? "model-unavailable" : "ok";
     } catch (err) {
       console.error("[AI] testConnection error:", err);
-      return false;
+      return "failed";
     }
   }
 
   /**
-   * Internal API request — throws on error (no silent fallback here)
+   * Internal API request — reports the reason to onFailure, then throws so the caller falls back
    */
   async _request(messages) {
+    try {
+      return await this._send(messages);
+    } catch (error) {
+      this.onFailure?.(describeFailure(error));
+      throw error;
+    }
+  }
+
+  async _send(messages) {
     const cfg = AI_PROVIDER_CONFIGS[this.apiType] || AI_PROVIDER_CONFIGS.openrouter;
     const headers = this._getHeaders(this.apiKey);
 
@@ -116,7 +149,7 @@ class OpenRouterAI {
       const errBody = await res.text().catch(() => "");
       const msg = `[AI:${this.apiType}] HTTP ${res.status}: ${errBody}`;
       console.error(msg);
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), { status: res.status });
     }
     const data = await res.json();
 

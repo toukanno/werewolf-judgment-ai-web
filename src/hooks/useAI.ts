@@ -121,6 +121,19 @@ export function useAI({
     return votes;
   }, [gameState, gameLogic]);
 
+  // オンラインAIが失敗して代わりのオフラインAIに切り替わったことを、1日に1回だけ知らせる
+  const noticeDayRef = useRef(0);
+  useEffect(() => {
+    const ai = gameLogic?.ai;
+    if (!ai) return;
+    ai.onFailure = (reason: string) => {
+      if (noticeDayRef.current === gameState.day) return;
+      noticeDayRef.current = gameState.day;
+      addSystemMessage(`⚠ ${reason}ため、オフラインAIが代わりに進めます`);
+    };
+    return () => { ai.onFailure = null; };
+  }, [gameState, gameLogic, addSystemMessage]);
+
   const getAiNightActions = useCallback(async (): Promise<Record<string, string>> => {
     if (!gameState || !gameLogic) return {};
 
