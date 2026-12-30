@@ -1,6 +1,6 @@
 import { Portrait } from './Portrait';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { ChatMessage, Player, VoteResolution } from '../types';
+import type { ChatMessage, NightEvent, Player, VoteResolution } from '../types';
 import { useAI } from '../hooks/useAI';
 import { ChatMessageBubble } from './ChatMessage';
 import { VoteGrid } from './VoteGrid';
@@ -149,8 +149,9 @@ export function GameScreen({ game, onGameEnd }: Props) {
   }, [gameState, addMessage]);
 
   const handleAdvanceToVote = useCallback(() => {
+    if (gameState?.phase !== 'day') return;
     aiRef.current.cancel();
-    if (gameState) gameState.phase = 'vote';
+    gameState.phase = 'vote';
     setPhase('vote');
     setVoteTarget(null);
     setRunoffIds(null);
@@ -263,16 +264,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
       // Add human action only if alive and has ability
       const eligible: Player[] = gameLogic.getNightTargets(h.id);
       if (humanRole && nightTarget && eligible.some(target => target.id === nightTarget)) {
-        const ability = humanRole.ability;
-        if (ability === 'divine') actions.divine = nightTarget;
-        else if (ability === 'guard') actions.guard = nightTarget;
-        else if (ability === 'attack') actions.attack = nightTarget;
-        else if (ability === 'sageDiv') actions.sageDiv = nightTarget;
-        else if (ability === 'trap') actions.trap = nightTarget;
-        else if (ability === 'heal') actions.heal = nightTarget;
-        else if (ability === 'bless') actions.bless = nightTarget;
-        else if (ability === 'investigate') actions.investigate = nightTarget;
-        else if (ability === 'paladinCheck') actions.paladinCheck = nightTarget;
+        actions[humanRole.ability] = nightTarget;
       }
 
       const result = gameLogic.resolveNight(actions);
@@ -300,6 +292,18 @@ export function GameScreen({ game, onGameEnd }: Props) {
         addSystemMessage(`聖騎士の判定: ${targetPlayer?.name || '???'}は【${result.paladinResult === 'werewolf' ? '人狼陣営' : '人狼陣営ではない'}】`);
       }
 
+      // 専用の結果欄を持たない調査役は、自分が選んだ相手の記録から結果を出す
+      const reading = result.events.find((event: NightEvent) =>
+        event.type === humanRole?.ability && event.target === nightTarget);
+      if (h.isAlive && reading) {
+        const name = gameState.getPlayerById(reading.target)?.name || '???';
+        if (reading.type === 'sorcery') {
+          addSystemMessage(`調査結果: ${name}の役職は【${ROLES[reading.result!]?.name || '???'}】`);
+        } else if (reading.type === 'fakeDivine' || reading.type === 'weakDivine') {
+          addSystemMessage(`占い結果: ${name}は【${reading.result === 'werewolf' ? '人狼' : '村人'}】`);
+        }
+      }
+
       if (h.isAlive && result.mediumResult && humanRole?.ability === 'mediumDive') {
         addSystemMessage(`霊能結果: ${result.mediumResult.name}は【${result.mediumResult.result === 'werewolf' ? '人狼' : '村人'}】`);
       }
@@ -313,20 +317,17 @@ export function GameScreen({ game, onGameEnd }: Props) {
         addSystemMessage('昨晩は誰も襲撃されませんでした');
       }
 
-      gameState.save();
-
       const winner = gameState.checkWinCondition();
       if (winner) {
         setGameOver(winner);
+        gameState.save();
         setTimeout(onGameEnd, 1500);
         setIsProcessing(false);
         return;
       }
 
       // Advance to next day
-      gameState.day += 1;
-      gameState.phase = 'day';
-      gameState.executedToday = null;
+      gameState.startNextDay();
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
@@ -334,9 +335,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
     } catch (e) {
       console.error('Night error:', e);
       addSystemMessage('夜フェーズでエラーが発生しました。次の日に進みます。');
-      gameState.day += 1;
-      gameState.phase = 'day';
-      gameState.executedToday = null;
+      gameState.startNextDay();
       setDay(gameState.day);
       setPhase('day');
       setAiStatementsStarted(false);
@@ -475,6 +474,7 @@ export function GameScreen({ game, onGameEnd }: Props) {
             <NightAction
               role={gameState.getEffectiveRole(human.id)}
               targets={nightTargets}
+              allies={gameState.getKnownWerewolves(human.id).map((ally: Player) => ally.name)}
               disabled={isProcessing}
               selectedId={nightTarget}
               onSelect={setNightTarget}

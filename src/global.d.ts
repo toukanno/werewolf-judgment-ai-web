@@ -12,6 +12,7 @@ declare module '*.js' {
   export const DEFAULT_PRESETS: Record<number, any>;
   export const COMPOSITIONS: Record<number, any>;
   export const AI_PLAYERS: any[];
+  export const NIGHT_ABILITIES: ReadonlySet<string>;
   export const AI_PROVIDER_CONFIGS: Record<string, any>;
   export function getTeamLabel(team: string): string;
   export function getCompositionText(composition: Record<string, number>): string;
@@ -52,8 +53,10 @@ declare module '*.js' {
     appearsAsWerewolf(playerId: string): boolean;
     killPlayer(id: string, cause?: string): void;
     revivePlayer(playerId: string): void;
-    addLog(type: string, content: string, sender: string | null): void;
+    addLog(type: string, content: string, sender: string | null, publicContent?: string | null): void;
+    getPublicLog(): { sender: string | null; content: string }[];
     checkWinCondition(): string | null;
+    startNextDay(): void;
     save(): void;
     load(): boolean;
     clearSave(): void;

@@ -3,6 +3,12 @@
  * Handles vote tallying, night ability resolution, and complex role interactions
  */
 
+/** resolveNight が処理できる能力。ここに無い能力は、対象を選んでも何も起きない。 */
+const NIGHT_ABILITIES = new Set([
+  'guard', 'trap', 'heal', 'bless', 'attack', 'divine', 'sageDiv', 'fakeDivine', 'weakDivine',
+  'sorcery', 'investigate', 'paladinCheck', 'frame', 'flee', 'gift',
+]);
+
 class GameLogic {
   constructor(state, ai) {
     this.state = state;
@@ -151,9 +157,9 @@ class GameLogic {
     }
     this.state.lastGuardTarget = result.guarded;
 
-    // 2. Trap (trapper)
+    // 2. Trap (trapper) - 罠はその夜だけ有効
+    this.state.trapTarget = actions.trap || null;
     if (actions.trap) {
-      this.state.trapTarget = actions.trap;
       result.trapped = actions.trap;
       result.events.push({ type: 'trap', target: actions.trap });
     }
@@ -346,9 +352,9 @@ class GameLogic {
     const killed = [];
     const events = [];
 
-    for (const targetId of attackTargets) {
-      const target = this.state.getPlayerById(targetId);
-      if (!target || !target.isAlive) continue;
+    for (const targetId of new Set(attackTargets)) {
+      // 先の処理で死亡した人と、仮死中の人は襲撃できない
+      if (!this.state.getAlive().some(player => player.id === targetId)) continue;
 
       // Guard blocks attack
       if (targetId === result.guarded) {
@@ -473,13 +479,17 @@ class GameLogic {
   getNightTargets(playerId) {
     const alive = this.state.getAlive();
     if (!alive.some(player => player.id === playerId)) return [];
-    const role = ROLES[this.state.getEffectiveRole(playerId)];
-    if (!role?.nightAction || role.ability === 'mediumDive') return [];
+    const roleId = this.state.getEffectiveRole(playerId);
+    const role = ROLES[roleId];
+    if (!role?.nightAction || !NIGHT_ABILITIES.has(role.ability)) return [];
+    // 弟子は占い師の死後に役職が seer へ変わる。それまでは占えない
+    if (roleId === 'seerApprentice') return [];
+    if (role.ability === 'bless' && this.state.priestUsed) return [];
 
-    return alive.filter(target =>
-      target.id !== playerId
-      && (role.ability !== 'guard' || this.state.rules.allowConsecutiveGuard || target.id !== this.state.lastGuardTarget)
-    );
+    const excluded = new Set([playerId]);
+    if (role.ability === 'guard' && !this.state.rules.allowConsecutiveGuard) excluded.add(this.state.lastGuardTarget);
+    if (role.ability === 'attack') this.state.getKnownWerewolves(playerId).forEach(ally => excluded.add(ally.id));
+    return alive.filter(target => !excluded.has(target.id));
   }
 
   async getAiNightAction(player) {
@@ -505,4 +515,4 @@ class GameLogic {
   }
 }
 
-export { GameLogic };
+export { GameLogic, NIGHT_ABILITIES };

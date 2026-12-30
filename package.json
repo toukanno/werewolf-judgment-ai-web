@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node test/game-test.cjs",
+    "test": "node test/game-test.cjs && node test/p0-regression-test.mjs && node test/use-ai-test.mjs",
     "prebuild": "node -e \"require('node:assert/strict').equal(require('react').version, require('react-dom').version, 'React and React DOM versions must match')\""
   },
   "dependencies": {

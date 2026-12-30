@@ -21,7 +21,8 @@ export function useAI({
   setSpeakerIndex,
   addSystemMessage,
 }: UseAIOptions) {
-  const cancelRef = useRef(false);
+  // 昼ごとの番号。cancel で進むので、前の昼に始めた処理は番号が合わなくなり、遅れて返っても捨てられる
+  const talkRef = useRef(0);
 
   const makeMessage = (player: any, content: string, type: ChatMessage['type'] = 'statement'): ChatMessage => ({
     id: `msg_${Date.now()}_${Math.random()}`,
@@ -37,37 +38,40 @@ export function useAI({
 
   const runAiStatements = useCallback(async () => {
     if (!gameState || !gameLogic) return;
-    cancelRef.current = false;
+    const talk = talkRef.current;
+    const isCurrent = () => talkRef.current === talk;
     setAiSpeaking(true);
 
     const alive = gameState.getAlive().filter((p: any) => !p.isHuman);
 
     for (let i = 0; i < alive.length; i++) {
-      if (cancelRef.current) break;
+      if (!isCurrent()) break;
       setSpeakerIndex(i);
       const player = alive[i];
 
       try {
         const statement = await gameLogic.getAiStatement(player);
-        if (cancelRef.current) break;
+        if (!isCurrent()) break;
         addMessage(makeMessage(player, statement));
       } catch (e) {
         console.error('AI statement error:', e);
+        if (!isCurrent()) break;
         addMessage(makeMessage(player, '...（考え中）'));
       }
 
       // 1-2 second delay between speakers
-      if (i < alive.length - 1 && !cancelRef.current) {
+      if (i < alive.length - 1 && isCurrent()) {
         await new Promise(r => setTimeout(r, 1000 + Math.random() * 1000));
       }
     }
 
-    setAiSpeaking(false);
+    if (isCurrent()) setAiSpeaking(false);
   }, [gameState, gameLogic, addMessage, setAiSpeaking, setSpeakerIndex]);
 
   const getAiReactions = useCallback(async (humanMessage: string) => {
     if (!gameState || !gameLogic) return;
-    cancelRef.current = false;
+    const talk = talkRef.current;
+    const isCurrent = () => talkRef.current === talk;
     setAiSpeaking(true);
 
     const alive = gameState.getAlive().filter((p: any) => !p.isHuman);
@@ -77,10 +81,10 @@ export function useAI({
     const reactors = shuffled.slice(0, reactorCount);
 
     for (const player of reactors) {
-      if (cancelRef.current) break;
+      if (!isCurrent()) break;
       try {
         const reaction = await gameLogic.getAiReaction(player, humanMessage);
-        if (cancelRef.current) break;
+        if (!isCurrent()) break;
         addMessage(makeMessage(player, reaction));
       } catch (e) {
         console.error('AI reaction error:', e);
@@ -88,7 +92,7 @@ export function useAI({
       await new Promise(r => setTimeout(r, 800 + Math.random() * 700));
     }
 
-    setAiSpeaking(false);
+    if (isCurrent()) setAiSpeaking(false);
   }, [gameState, gameLogic, addMessage, setAiSpeaking]);
 
   const getAiVotes = useCallback(async (candidateIds: string[] | null): Promise<VoteRecord> => {
@@ -109,7 +113,8 @@ export function useAI({
       }
 
       const eligible: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
-      const selected = eligible.find(target => target.id === choice) ?? eligible[0];
+      const selected = eligible.find(target => target.id === choice)
+        ?? eligible[Math.floor(Math.random() * eligible.length)];
       if (selected) votes[player.id] = selected.id;
     }
 
@@ -142,24 +147,7 @@ export function useAI({
 
       try {
         const targetId = await gameLogic.getAiNightAction(player);
-        if (targetId) {
-          const ability = role.ability;
-          if (ability === 'attack') actions.attack = targetId;
-          else if (ability === 'guard') actions.guard = targetId;
-          else if (ability === 'divine') actions.divine = targetId;
-          else if (ability === 'sageDiv') actions.sageDiv = targetId;
-          else if (ability === 'trap') actions.trap = targetId;
-          else if (ability === 'heal') actions.heal = targetId;
-          else if (ability === 'bless') actions.bless = targetId;
-          else if (ability === 'sorcery') actions.sorcery = targetId;
-          else if (ability === 'frame') actions.frame = targetId;
-          else if (ability === 'flee') actions.flee = targetId;
-          else if (ability === 'gift') actions.gift = targetId;
-          else if (ability === 'fakeDivine') actions.fakeDivine = targetId;
-          else if (ability === 'weakDivine') actions.weakDivine = targetId;
-          else if (ability === 'investigate') actions.investigate = targetId;
-          else if (ability === 'paladinCheck') actions.paladinCheck = targetId;
-        }
+        if (targetId) actions[role.ability] = targetId;
       } catch (e) {
         console.error('AI night action error:', e);
       }
@@ -169,8 +157,12 @@ export function useAI({
   }, [gameState, gameLogic]);
 
   const cancel = useCallback(() => {
-    cancelRef.current = true;
-  }, []);
+    talkRef.current += 1;
+    setAiSpeaking(false);
+  }, [setAiSpeaking]);
+
+  // 対戦画面を離れたら、残っている発言を次の村へ持ち込まない
+  useEffect(() => cancel, [cancel]);
 
   return {
     runAiStatements,

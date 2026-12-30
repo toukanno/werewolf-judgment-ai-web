@@ -58,6 +58,8 @@ src/
     players.js           # 19 AI player profiles with personalities
 test/
   game-test.cjs          # 33-assertion headless test suite
+  p0-regression-test.mjs # P0 issue regressions (fixed boards + stubbed API)
+  use-ai-test.mjs       # Late AI replies must not leak into the next day
   image-prompt-builder-test.js
 docs/
   plan.md

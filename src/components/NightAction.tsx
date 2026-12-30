@@ -13,13 +13,14 @@ interface Target {
 interface Props {
   role: string;
   targets: Target[];
+  allies: string[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onConfirm: () => void;
   disabled?: boolean;
 }
 
-export function NightAction({ role, targets, selectedId, onSelect, onConfirm, disabled }: Props) {
+export function NightAction({ role, targets, allies, selectedId, onSelect, onConfirm, disabled }: Props) {
   const roleData = ROLES[role];
   if (!roleData || !roleData.nightAction) return null;
 
@@ -39,6 +40,9 @@ export function NightAction({ role, targets, selectedId, onSelect, onConfirm, di
   return (
     <div className="night-action-container">
       <h3>{getActionLabel()}</h3>
+      {roleData.ability === 'attack' && allies.length > 0 && (
+        <p className="vote-instructions">仲間の人狼: {allies.join('、')}（襲撃できません）</p>
+      )}
       <div className="target-grid">
         {targets.map(t => (
           <button
