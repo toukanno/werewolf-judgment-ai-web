@@ -529,6 +529,125 @@ async function runTests() {
   const pairResult = new GameLogic(pair, new MockAI()).resolveNight({ attack: "v" });
   assert(pairResult.killed.join() === "v,u", "襲撃された恋人の後追いが killed に含まれる");
 
+
+  // P0夜行動の合法性・視点分離の回帰テスト（issue #54/#57/#58/#59/#60/#61/#63/#64/#67/#68/#69/#71/#72/#73/#74）
+  console.log("\n=== P0夜行動・視点分離テスト ===");
+  const mkP0 = () => {
+    const s = new GameState();
+    s.players = [
+      { id: "w", name: "狼", role: "werewolf", isAlive: true, isHuman: false },
+      { id: "seer", name: "占", role: "seer", isAlive: true, isHuman: false },
+      { id: "med", name: "霊", role: "medium", isAlive: true, isHuman: false },
+      { id: "k", name: "狩", role: "knight", isAlive: true, isHuman: false },
+      { id: "p", name: "聖", role: "priest", isAlive: true, isHuman: false },
+      { id: "v", name: "村", role: "villager", isAlive: true, isHuman: true },
+      { id: "dead", name: "故", role: "villager", isAlive: false, isHuman: false },
+    ];
+    s.day = 2;
+    return s;
+  };
+
+  // #54 死亡者を襲撃しても確定時に生存を再確認して無効になる
+  const s54 = mkP0();
+  const r54 = new GameLogic(s54, new MockAI()).resolveNight({ attack: "dead" }, { attack: "w" });
+  assert(r54.killed.length === 0 && !r54.events.some(e => e.type === "killed"),
+    "死亡者への襲撃は無効になる");
+
+  // #58 自己指定不可能力では自身が候補から外れ、提出されても拒否される
+  const s58 = mkP0();
+  const logic58 = new GameLogic(s58, new MockAI());
+  assert(!logic58.getNightTargets("seer").some(p => p.id === "seer"), "占い候補に自分は含まれない");
+  const r58 = logic58.resolveNight({ divine: "seer" }, { divine: "seer" });
+  assert(r58.divineTarget === null, "自分への占いは拒否される");
+
+  // #59 一度限りの祝福は使用後に候補が閉じる
+  const s59 = mkP0();
+  const logic59 = new GameLogic(s59, new MockAI());
+  logic59.resolveNight({ bless: "v" }, { bless: "p" });
+  assert(logic59.getNightTargets("p").length === 0, "祝福使用後は夜行動候補が閉じる");
+
+  // #60 連続護衛不可設定では前夜の護衛先が候補から外れる
+  const s60 = mkP0();
+  s60.lastGuardTarget = "v";
+  assert(!new GameLogic(s60, new MockAI()).getNightTargets("k").some(p => p.id === "v"),
+    "連続不可設定では前夜護衛先を選べない");
+
+  // #61 能力のない村人は夜行動に参加せず、提出されても拒否される
+  const s61 = mkP0();
+  const logic61 = new GameLogic(s61, new MockAI());
+  assert(logic61.getNightTargets("v").length === 0, "村人に夜行動候補は出ない");
+  const r61 = logic61.resolveNight({ divine: "w" }, { divine: "v" });
+  assert(r61.divineTarget === null, "能力のない者の夜行動提出は拒否される");
+
+  // #63 複数対象で同一人物を二重指定しても一度だけ適用される
+  const s63 = mkP0();
+  const r63 = new GameLogic(s63, new MockAI()).resolveNight({ attack: ["v", "v"] }, { attack: "w" });
+  assert(r63.killed.join() === "v" && r63.events.filter(e => e.type === "killed").length === 1,
+    "襲撃対象の重複指定は一度だけ適用される");
+
+  // #64 死亡確定後の能力提出は拒否される
+  const s64 = mkP0();
+  s64.getPlayerById("seer").isAlive = false;
+  const logic64 = new GameLogic(s64, new MockAI());
+  assert(logic64.getNightTargets("seer").length === 0, "死亡者に夜行動候補は出ない");
+  const r64 = logic64.resolveNight({ divine: "w" }, { divine: "seer" });
+  assert(r64.divineTarget === null, "死亡者の能力提出は拒否される");
+
+  // #57 AI投票が失敗しても合法候補へ一票が確定する（代替AI）
+  const s57 = mkP0();
+  const targets57 = new GameLogic(s57, new MockAI()).getVoteTargets("v");
+  const fallbackVote = await new MockAI().getVote(s57.getPlayerById("v"), targets57, s57);
+  assert(targets57.some(p => p.id === fallbackVote), "代替投票は合法候補の中から選ばれる");
+
+  // #67/#69/#71 村人の入力に真役職・狼チャット・死者チャットが入らない
+  const s67 = mkP0();
+  s67.phase = "night";
+  s67.recordStatement({ type: "statement", sender: "w", content: "狼だけの秘密" });
+  s67.phase = "day";
+  s67.recordStatement({ type: "statement", sender: "dead", content: "死者だけの秘密" });
+  s67.addLog("内部", "内部だけの事実", null);
+  const prompt67 = new OpenRouterAI("fixture", "openai")
+    ._buildPrompt(s67.getPlayerById("v"), s67, "投票");
+  assert(!prompt67.includes("狼だけの秘密") && !prompt67.includes("死者だけの秘密") &&
+    !prompt67.includes("内部だけの事実"), "夜・死者・内部の記録は村人の入力に入らない");
+  assert(!prompt67.includes("人狼仲間:"), "村人の入力に狼の仲間一覧は入らない");
+
+  // #68 霊能には未公開の占い結果を渡さず、#72 占い師に霊能結果を渡さない
+  const s68 = mkP0();
+  s68.getPlayerById("med").readings = {
+    w: { type: "divine", target: "w", day: 1, result: "werewolf" },
+    dead: { type: "medium", target: "dead", day: 1, result: "village" },
+  };
+  s68.getPlayerById("seer").readings = {
+    w: { type: "divine", target: "w", day: 1, result: "werewolf" },
+    dead: { type: "medium", target: "dead", day: 1, result: "village" },
+  };
+  const provider68 = new OpenRouterAI("fixture", "openai");
+  const promptMed = provider68._buildPrompt(s68.getPlayerById("med"), s68, "投票");
+  const promptSeer = provider68._buildPrompt(s68.getPlayerById("seer"), s68, "投票");
+  assert(promptMed.includes("霊能結果:") && !promptMed.includes("占い結果:"),
+    "霊能の入力には霊能結果だけが入る");
+  assert(promptSeer.includes("占い結果:") && !promptSeer.includes("霊能結果:"),
+    "占い師の入力には占い結果だけが入る");
+
+  // #74 他AIの夜行動候補は入力の候補欄に入らない（自分の候補だけ）
+  const s74 = mkP0();
+  const fetch74 = global.fetch;
+  let sentPrompt74 = "";
+  try {
+    global.fetch = async (_url, options) => {
+      sentPrompt74 = JSON.parse(options.body).messages[0].content;
+      return { ok: true, json: async () => ({ choices: [{ message: { content: '{"target":"村"}' } }] }) };
+    };
+    const picked74 = await new OpenRouterAI("fixture", "openai")
+      .getNightAction(s74.getPlayerById("seer"), [s74.getPlayerById("v")], s74);
+    const candidateLine = sentPrompt74.split("\n").find(line => line.includes("候補:")) || "";
+    assert(picked74 === "v" && candidateLine.includes("村") && !candidateLine.includes("狩"),
+      "夜行動の候補欄には自分の候補だけが入る");
+  } finally {
+    global.fetch = fetch74;
+  }
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
