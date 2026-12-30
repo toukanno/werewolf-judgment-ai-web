@@ -688,6 +688,68 @@ async function runTests() {
     global.fetch = fetch74;
   }
 
+  // #261: 5人村の少数候補でも空行動を起こさない
+  const state5 = new GameState();
+  state5.initPlayers("五人目", 5);
+  const logic5 = new GameLogic(state5, new MockAI());
+  assert(state5.players.length === 5 &&
+    state5.players.filter(p => p.role === "seer").length === 1 &&
+    state5.players.filter(p => p.role === "werewolf").length === 2,
+    "5人村: 村人2・占い師1・人狼2の編成で始まる");
+  assert(state5.players.every(p => logic5.getVoteTargets(p.id).length === 4),
+    "5人村: 全員が自分以外の4人へ投票できる（空候補なし）");
+  const seer5 = state5.players.find(p => p.role === "seer");
+  const wolf5 = state5.players.find(p => p.role === "werewolf");
+  assert(logic5.getNightTargets(seer5.id).length === 4 &&
+    logic5.getNightTargets(wolf5.id).length === 3,
+    "5人村: 占い師・人狼の夜候補が空にならない");
+  const seerAction5 = await logic5.getAiNightAction(seer5);
+  const wolfAction5 = await logic5.getAiNightAction(wolf5);
+  assert(logic5.getNightTargets(seer5.id).some(p => p.id === seerAction5) &&
+    logic5.getNightTargets(wolf5.id).some(p => p.id === wolfAction5),
+    "5人村: AIの夜行動が候補内の実対象を返す（空行動なし）");
+  const ballot5 = {};
+  for (const p of state5.players) {
+    ballot5[p.id] = p.id === state5.players[0].id ? state5.players[1].id : state5.players[0].id;
+  }
+  assert(logic5.resolveVote(ballot5).executedId === state5.players[0].id,
+    "5人村: 全員の投票で処刑対象が決まる");
+
+  // #263: 占い師複数の合法編成で片方を自動除外しない
+  const state2Seer = new GameState();
+  state2Seer.players = [
+    { id: "s1", name: "占1", role: "seer", isAlive: true, isHuman: true },
+    { id: "s2", name: "占2", role: "seer", isAlive: true, isHuman: false },
+    { id: "w", name: "狼", role: "werewolf", isAlive: true, isHuman: false },
+    { id: "v", name: "村", role: "villager", isAlive: true, isHuman: false },
+    { id: "v2", name: "村2", role: "villager", isAlive: true, isHuman: false },
+  ];
+  const logic2Seer = new GameLogic(state2Seer, new MockAI());
+  assert(logic2Seer.getNightTargets("s1").some(p => p.id === "s2") &&
+    logic2Seer.getNightTargets("s2").some(p => p.id === "s1"),
+    "占い師複数: 両占い師とも夜候補を持ち互いも候補に含まれる");
+  assert(logic2Seer.getVoteTargets("v").filter(p => p.role === "seer").length === 2,
+    "占い師複数: 投票候補から片方の占い師が自動除外されない");
+  const night2Seer = logic2Seer.resolveNight(
+    { divine: ["w", "v"] },
+    { divine: ["s1", "s2"] },
+  );
+  assert(night2Seer.divineResults.length === 2 &&
+    night2Seer.events.filter(e => e.type === "divine").length === 2 &&
+    state2Seer.divinedPlayers.w === "werewolf" &&
+    state2Seer.divinedPlayers.v === "village",
+    "占い師複数: 両方の占いが解決され結果が記録される");
+  assert(night2Seer.divineTarget === "w" && night2Seer.divineResult === "werewolf",
+    "占い師複数: 単一占い用の divineTarget/divineResult は先頭結果を指す");
+  const stateBadSeer = new GameState();
+  stateBadSeer.players = state2Seer.players.map(p => ({ ...p, isAlive: true }));
+  const nightBadSeer = new GameLogic(stateBadSeer, new MockAI()).resolveNight(
+    { divine: ["w", "v"] },
+    { divine: ["s1", "v"] },
+  );
+  assert(nightBadSeer.divineResults.length === 1 && nightBadSeer.divineTarget === "w",
+    "占い師複数: 占い師でない実行者の占いだけが除外され正規の占いは残る");
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
