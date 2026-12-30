@@ -335,7 +335,8 @@ class MockAI {
       const guardable = targets.filter(t => state.rules.allowConsecutiveGuard || t.id !== state.lastGuardTarget);
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
-    if (ability === "divine" || ability === "sageDiv" || ability === "fakeDivine" || ability === "weakDivine" || ability === "investigate" || ability === "paladinCheck") {
+    // divinedPlayers は占い師だけが知る結果なので、ほかの調査役の選択には使わない
+    if (ability === "divine") {
       const unscanned = targets.filter(t => !state.divinedPlayers[t.id]);
       return unscanned.length > 0 ? this._pick(unscanned).id : this._pick(targets).id;
     }
@@ -355,13 +356,6 @@ class MockAI {
     }
     if (ability === "witch") {
       return this._pick(targets).id;
-    }
-    if (ability === "flee") {
-      const nonWolves = targets.filter(t => {
-        const r = ROLES[t.role];
-        return r && r.team !== "werewolf";
-      });
-      return nonWolves.length > 0 ? this._pick(nonWolves).id : this._pick(targets).id;
     }
     if (ability === "sorcery" || ability === "frame") {
       return this._pick(targets).id;

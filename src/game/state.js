@@ -249,7 +249,8 @@ class GameState {
       }
     }
 
-    this.addLog('死亡', `${p.name}が死亡しました（${cause}）`, null);
+    this.addLog('死亡', `${p.name}が死亡しました（${cause}）`, null,
+      cause === 'execution' ? `${p.name}が処刑されました` : `${p.name}が死亡しました`);
   }
 
   revivePlayer(playerId) {
@@ -277,15 +278,26 @@ class GameState {
     }
   }
 
-  addLog(type, content, sender) {
+  /**
+   * content は死因や変身など内部の事実を含む。村の全員が知ってよい文だけを publicContent に渡す。
+   */
+  addLog(type, content, sender, publicContent = null) {
     this.log.push({
       type,
       content,
+      publicContent,
       sender: sender || null,
       day: this.day,
       phase: this.phase,
       time: Date.now()
     });
+  }
+
+  /** 全員が知っている出来事だけを返す。公開文の無い記録（前の版の保存データを含む）は出さない。 */
+  getPublicLog() {
+    return this.log
+      .filter(entry => entry.publicContent)
+      .map(entry => ({ sender: entry.sender, content: entry.publicContent }));
   }
 
   checkWinCondition() {
@@ -342,6 +354,14 @@ class GameState {
     }
 
     return null;
+  }
+
+  /** 夜の結果を適用し終えたあとに呼ぶ。翌日の昼に進めてから保存し、同じ夜をやり直せないようにする。 */
+  startNextDay() {
+    this.day += 1;
+    this.phase = 'day';
+    this.executedToday = null;
+    this.save();
   }
 
   // localStorage persistence
