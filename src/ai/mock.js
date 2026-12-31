@@ -69,6 +69,24 @@ function uncontestedReportedWolf(player, targets, state) {
 }
 
 /**
+ * 公開COした調査役のID。実際の役職は確認せず、公開発言だけを知識範囲とする。
+ * 一手読みを勝利条件につなぐため、襲撃では情報源を優先し、護衛・治療では
+ * 情報源を守ることを優先する (#340)。非公開記録や引用中のCOは使わない。
+ */
+function publicInvestigatorClaimants(player, candidates, state) {
+  const candidateByName = new Map(candidates.map(c => [c.name, c.id]));
+  const claimants = new Set();
+  for (const entry of state.log || []) {
+    if (entry.type !== '発言' || !entry.publicContent || entry.sender === player.name ||
+        !Number.isSafeInteger(entry.day) || entry.day > state.day) continue;
+    if (!/^【(占い師?|賢者|名探偵|聖騎士)CO】/.test(entry.publicContent)) continue;
+    const id = candidateByName.get(entry.sender);
+    if (id && id !== player.id) claimants.add(id);
+  }
+  return candidates.filter(c => claimants.has(c.id));
+}
+
+/**
  * MockAI - 性格に基づく日本語AI発言生成
  * APIキー不要で動作するダミーAI
  */
@@ -431,10 +449,16 @@ class MockAI {
     if (ability === "attack") {
       const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
       const candidates = targets.filter(target => !allies.has(target.id));
+      // 村の情報源である公開CO調査役を落とす一手を優先する (#340)
+      const claimants = publicInvestigatorClaimants(player, candidates, state);
+      if (claimants.length > 0) return this._pick(claimants).id;
       return candidates.length > 0 ? this._pick(candidates).id : null;
     }
     if (ability === "guard") {
       const guardable = targets.filter(t => state.rules.allowConsecutiveGuard || t.id !== state.lastGuardTarget);
+      // 村の情報源である公開CO調査役を守る一手を優先する (#340)
+      const claimants = publicInvestigatorClaimants(player, guardable, state);
+      if (claimants.length > 0) return this._pick(claimants).id;
       return guardable.length > 0 ? this._pick(guardable).id : null;
     }
     // 前任者や同じ役職の別人が調べた相手は、本人にとっては未調査。
@@ -447,6 +471,8 @@ class MockAI {
     }
     if (ability === "heal") {
       const healable = targets.filter(t => !state.healTargets || state.healTargets[t.id] !== state.day - 1);
+      const claimants = publicInvestigatorClaimants(player, healable, state);
+      if (claimants.length > 0) return this._pick(claimants).id;
       return healable.length > 0 ? this._pick(healable).id : this._pick(targets).id;
     }
     if (ability === "steal" || ability === "haunt" || ability === "matchmake" || ability === "watchdog") {
