@@ -172,6 +172,29 @@ async function testOnlineAi() {
     assert(sent.response_format.type === "json_object" && sent.max_completion_tokens > 300 && !("max_tokens" in sent),
       "Groqの推論モデルに合わせた形で送る");
 
+    // #341: オンラインAIが本人の占い白を選んでも、他に投票先があれば確定白へ投票しない
+    const whiteState = new GameState();
+    whiteState.day = 2;
+    whiteState.players = [
+      { id: "seer341", name: "占い手", role: "seer", isAlive: true,
+        readings: { white341: { type: "divine", target: "white341", result: "village", day: 1 } } },
+      { id: "white341", name: "白確", role: "villager", isAlive: true },
+      { id: "gray341", name: "グレー", role: "werewolf", isAlive: true },
+    ];
+    global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "白確" }) } }] });
+    const whiteTargets = whiteState.players.slice(1);
+    assert(await groq.getVote(whiteState.players[0], whiteTargets, whiteState) === "gray341",
+      "#341 占い白への投票は代替AIで回避される");
+    assert(await new MockAI().getVote(whiteState.players[0], whiteTargets, whiteState) === "gray341",
+      "#341 オフラインAIも占い白へ投票しない");
+    assert(await groq.getVote(whiteState.players[0], [whiteState.players[1]], whiteState) === "white341",
+      "#341 白しかいない決選では候補内へ投票する");
+    // 賢者の調査で村人陣営と分かった相手も確定白として扱う
+    whiteState.players[0].role = "sage";
+    whiteState.players[0].readings = { white341: { type: "sageDiv", target: "white341", result: "knight", day: 1 } };
+    assert(await groq.getVote(whiteState.players[0], whiteTargets, whiteState) === "gray341",
+      "#341 賢者の調査で白確定した相手へも投票しない");
+
     for (const [status, body, expected] of [
       [401, { error: "invalid" }, "APIキーが使えない"],
       [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],

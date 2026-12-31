@@ -291,7 +291,14 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      return resolveTarget(targets, parseReply(raw)?.target);
+      const picked = resolveTarget(targets, parseReply(raw)?.target);
+      // 本人の調査で確定した白へは、他に投票先がある限り投票しない (#341)。
+      // 白しかいない決選では候補内投票を優先し、そのまま採用する。
+      const whites = confirmedWhiteIds(player, state);
+      if (whites.has(picked) && targets.some(target => !whites.has(target.id))) {
+        throw new Error("[AI] 確定白への投票を避ける");
+      }
+      return picked;
     } catch {
       const mock = new MockAI();
       return mock.getVote(player, targets, state);
