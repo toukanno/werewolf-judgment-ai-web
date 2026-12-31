@@ -103,12 +103,15 @@ export function useAI({
 
   const getAiVotes = useCallback(async (candidateIds: string[] | null): Promise<VoteRecord> => {
     if (!gameState || !gameLogic) return {};
+    // 発言と同じ世代番号で、cancel 後に遅れて届いた票を破棄する (#332)
+    const talk = talkRef.current;
+    const isCurrent = () => active.current && talkRef.current === talk;
 
     const aiPlayers: Player[] = gameState.getAlive().filter((player: Player) => !player.isHuman);
     const votes: VoteRecord = {};
 
     for (const player of aiPlayers) {
-      if (!active.current) break;
+      if (!isCurrent()) return {};
       const targets: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
       if (targets.length === 0) continue;
 
@@ -119,7 +122,7 @@ export function useAI({
         console.error('AI vote error:', error);
       }
 
-      if (!active.current) break;
+      if (!isCurrent()) return {};
       const eligible: Player[] = gameLogic.getVoteTargets(player.id, candidateIds);
       const selected = eligible.find(target => target.id === choice)
         ?? eligible[Math.floor(Math.random() * eligible.length)];
@@ -144,12 +147,15 @@ export function useAI({
 
   const getAiNightActions = useCallback(async (actors: Record<string, string> = {}): Promise<Record<string, string>> => {
     if (!gameState || !gameLogic) return {};
+    // 発言と同じ世代番号で、cancel 後に遅れて届いた夜行動を破棄する (#332)
+    const talk = talkRef.current;
+    const isCurrent = () => active.current && talkRef.current === talk;
 
     const alive = gameState.getAlive();
     const actions: Record<string, string> = {};
 
     for (const player of alive) {
-      if (!active.current) break;
+      if (!isCurrent()) return {};
       if (player.isHuman) continue;
       const role = ROLES[gameState.getEffectiveRole(player.id)];
       if (!role || !role.nightAction) continue;
@@ -167,7 +173,8 @@ export function useAI({
             actors.witchPoison = player.id;
           } else if (available.includes('witchRevive')) {
             const target = await gameLogic.getAiNightAction(player);
-            if (active.current && target) {
+            if (!isCurrent()) return {};
+            if (target) {
               actions.witchRevive = target;
               actors.witchRevive = player.id;
             }
@@ -175,7 +182,8 @@ export function useAI({
           continue;
         }
         const targetId = await gameLogic.getAiNightAction(player);
-        if (active.current && targetId) {
+        if (!isCurrent()) return {};
+        if (targetId) {
           actions[role.ability] = targetId;
           actors[role.ability] = player.id;
         }
