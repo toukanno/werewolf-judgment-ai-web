@@ -261,6 +261,30 @@ async function testOnlineAi() {
     assert(["village", "werewolf", "fox", "lover", "zombie"].includes(winner333),
       "#333 オフライン試合が初日から決着まで自動完走する");
 
+    // #334: 初心者でも合法手と公開事実を守る。難易度設定はないため、
+    // 全員の投票・夜行動が合法な候補内であり、自分や死亡者を選ばないことを固定する。
+    const legalState = new GameState();
+    legalState.day = 2;
+    legalState.initPlayers("合法", 9, { villager: 4, seer: 1, knight: 1, medium: 1, werewolf: 2 });
+    legalState.players[8].isAlive = false;
+    const legalLogic = new GameLogic(legalState, new MockAI());
+    let legal334 = true;
+    global.setTimeout = (fn) => realSetTimeout(fn, 0);
+    try {
+      for (const actor of legalState.getAlive()) {
+        const voteTargets = legalLogic.getVoteTargets(actor.id);
+        const vote = await legalLogic.ai.getVote(actor, voteTargets, legalState);
+        legal334 &&= voteTargets.some(t => t.id === vote) && vote !== actor.id;
+        const nightTargets = legalLogic.getNightTargets(actor.id);
+        const night = await legalLogic.getAiNightAction(actor);
+        legal334 &&= night === null || nightTargets.some(t => t.id === night);
+        legal334 &&= voteTargets.every(t => t.isAlive) && nightTargets.every(t => t.isAlive);
+      }
+    } finally {
+      global.setTimeout = realSetTimeout;
+    }
+    assert(legal334, "#334 全員の投票・夜行動が合法な候補内にある");
+
     // #341: オンラインAIが本人の占い白を選んでも、他に投票先があれば確定白へ投票しない
     const whiteState = new GameState();
     whiteState.day = 2;
