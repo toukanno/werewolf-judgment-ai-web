@@ -269,6 +269,41 @@ async function testOnlineAi() {
       Math.random = realRandom;
     }
 
+    // #342: 難易度差をランダムな誤情報で演出しない。村側AIの定型発言は、
+    // 自分の役職の断定や、存在が確認できない占い結果・得票・夜の結果への言及を含まない。
+    // 人狼・狂人・妖狐の騙りは役職上の戦略なので対象外。
+    const mock342 = new MockAI();
+    const falseFact = /私は村人です|占い結果と合わせて|昨日の得票数|昨日の夜の結果|村は終わりです/;
+    assert(mock342.villageStatements.every(line => !falseFact.test(line)),
+      "#342 村側の定型発言に役職断定や未確認の事実への言及がない");
+    assert(mock342.knightStatements.every(line => !falseFact.test(line)),
+      "#342 狩人の定型発言にも未確認の事実への言及がない");
+    // 反応でも、ランダムに選んだ相手を前から疑っていたとは言わない
+    const reactionState = new GameState();
+    reactionState.day = 2;
+    reactionState.players = [
+      { id: "human342", name: "人間342", role: "villager", isAlive: true, isHuman: true },
+      { id: "village342", name: "村側342", role: "knight", isAlive: true },
+      { id: "other342", name: "他人342", role: "villager", isAlive: true },
+    ];
+    const realRandom342 = Math.random;
+    try {
+      Math.random = () => 0;
+      mock342._pick = arr => arr[3] || arr[0];
+      const agree342 = await mock342.getReaction(
+        reactionState.players[1], "意見です", reactionState);
+      assert(!agree342.includes("怪しいと思っていました"),
+        "#342 同意の反応でランダムな相手への既存の疑いを捏造しない");
+      Math.random = () => 0.6;
+      mock342._pick = arr => arr[2] || arr[0];
+      const disagree342 = await mock342.getReaction(
+        reactionState.players[1], "意見です", reactionState);
+      assert(!/さんが気になります/.test(disagree342),
+        "#342 反論の反応でランダムな相手への疑いを捏造しない");
+    } finally {
+      Math.random = realRandom342;
+    }
+
     for (const [status, body, expected] of [
       [401, { error: "invalid" }, "APIキーが使えない"],
       [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],
