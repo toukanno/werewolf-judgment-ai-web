@@ -445,6 +445,42 @@ async function testOnlineAi() {
       Math.random = realRandom342;
     }
 
+    // #338: 人間の質問に返す割合を固定台本で測る。
+    // 質問形式の発言には陣営によらず「質問に答える」形で返し、通常の意見には強制しない。
+    const questionState = new GameState();
+    questionState.day = 2;
+    questionState.players = [
+      { id: "human338", name: "人間338", role: "villager", isAlive: true, isHuman: true },
+      { id: "village338", name: "村側338", role: "villager", isAlive: true },
+      { id: "wolf338", name: "狼338", role: "werewolf", isAlive: true },
+    ];
+    const questions338 = [
+      "誰が怪しいと思いますか？", "なぜそう思うのですか？", "どう思いますか",
+      "投票先は決めましたか？", "占い結果をどう見ますか？",
+    ];
+    const answerMark338 = /質問に答える|質問の件|答えるとすれば/;
+    let answered338 = 0, asked338 = 0;
+    for (const question of questions338) {
+      for (const player of questionState.players.slice(1)) {
+        asked338++;
+        if (answerMark338.test(await mock342.getReaction(player, question, questionState))) answered338++;
+      }
+    }
+    assert(answered338 === asked338,
+      `#338 人間の質問に答える割合が固定台本で ${answered338}/${asked338}`);
+    assert(!answerMark338.test(await mock342.getReaction(
+      questionState.players[1], "意見です", questionState)),
+      "#338 質問でない意見には回答形式を強制しない");
+    let sent338;
+    global.fetch = async (_url, { body }) => {
+      sent338 = JSON.parse(body);
+      return Response.json({ choices: [{ message: {
+        content: JSON.stringify({ statement: "質問に答えると、まだ決めかねています。" }) } }] });
+    };
+    await groq.getReaction(questionState.players[1], questions338[0], questionState);
+    assert(JSON.stringify(sent338).includes("まずその質問に答えて"),
+      "#338 オンラインAIにも質問へ先に答えるよう指示する");
+
     for (const [status, body, expected] of [
       [401, { error: "invalid" }, "APIキーが使えない"],
       [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],
