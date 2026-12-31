@@ -172,6 +172,17 @@ async function testOnlineAi() {
     assert(sent.response_format.type === "json_object" && sent.max_completion_tokens > 300 && !("max_tokens" in sent),
       "Groqの推論モデルに合わせた形で送る");
 
+    // #347: 議論の強さと台詞の長さに依存関係を作らない。
+    // 長すぎるオンライン発言は採用せず、短いオフライン発言へ切り替える。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ statement: "あ".repeat(300) }) } }] });
+    const longStatement = await groq.getStatement(voter, state);
+    assert([...longStatement].length <= 140, "#347 長すぎる台詞は採用されず短い発言になる");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ statement: "根拠は発言の矛盾です。投票先を絞りましょう。" }) } }] });
+    assert(await groq.getStatement(voter, state) === "根拠は発言の矛盾です。投票先を絞りましょう。",
+      "#347 短く根拠のある台詞はそのまま使われる");
+
     // #341: オンラインAIが本人の占い白を選んでも、他に投票先があれば確定白へ投票しない
     const whiteState = new GameState();
     whiteState.day = 2;

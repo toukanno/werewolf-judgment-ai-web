@@ -218,7 +218,11 @@ class OpenRouterAI {
   async _requestStatement(prompt) {
     const raw = await this._request([{ role: "user", content: prompt }]);
     const statement = parseReply(raw)?.statement;
-    if (typeof statement === "string" && statement.trim()) return statement.trim();
+    // 議論の強さと台詞の長さに依存関係を作らない (#347)。
+    // 長い台詞ほど強く見えないよう、誰の発言も同じ上限で受け付け、
+    // 超えた場合は切り詰めずにオフラインAIの短い発言へ切り替える。
+    if (typeof statement === "string" && statement.trim() &&
+        [...statement.trim()].length <= 140) return statement.trim();
     this.onFailure?.("オンラインAIの発言を読み取れなかった");
     return null;
   }
@@ -268,7 +272,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       const prompt = this._buildPrompt(
         player,
         state,
-        "昼間の議論で自然な発言をしてください。statement に発言内容を入れてください。"
+        "昼間の議論で自然な発言を1〜2文でしてください。長さで説得力を演出せず、根拠は短く述べてください。statement に発言内容を入れてください。"
       );
 
       const statement = await this._requestStatement(prompt);
