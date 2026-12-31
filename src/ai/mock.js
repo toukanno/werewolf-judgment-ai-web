@@ -1,6 +1,24 @@
 const INVESTIGATION_ABILITIES = new Set(['divine', 'sageDiv', 'investigate', 'paladinCheck']);
 
 /**
+ * 本人の調査で白と確定した相手のID。公開COの白は偽占いの可能性があるため含めない。
+ * 難易度に依らず、他に投票先があるのに確定白へ投票しないための共通判定 (#341)。
+ */
+function confirmedWhiteIds(player, state) {
+  const ability = ROLES[state.getEffectiveRole(player.id)]?.ability;
+  if (!INVESTIGATION_ABILITIES.has(ability)) return new Set();
+  const whites = new Set();
+  for (const [id, reading] of Object.entries(player.readings || {})) {
+    if (reading?.type !== ability) continue;
+    const isWhite = ability === 'divine' || ability === 'paladinCheck'
+      ? reading.result === 'village'
+      : ROLES[reading.result]?.team === 'village';
+    if (isWhite) whites.add(id);
+  }
+  return whites;
+}
+
+/**
  * MockAI - 性格に基づく日本語AI発言生成
  * APIキー不要で動作するダミーAI
  */
@@ -396,4 +414,4 @@ class MockAI {
   }
 }
 
-export { MockAI };
+export { MockAI, confirmedWhiteIds };
