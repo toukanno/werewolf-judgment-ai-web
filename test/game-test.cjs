@@ -234,6 +234,34 @@ async function testOnlineAi() {
     }
     assert(privateVotes.size > 1, "#339 非公開記録の黒報告では投票先を固定しない");
 
+    // #340: 一手読みは勝利条件につなぐ。公開COした調査役は村の情報源なので、
+    // 襲撃では優先して落とし、護衛では優先して守る。非公開記録のCOは使わない。
+    const oneMoveState = new GameState();
+    oneMoveState.day = 2;
+    oneMoveState.players = [
+      { id: "wolf340", name: "狼340", role: "werewolf", isAlive: true },
+      { id: "knight340", name: "狩人340", role: "knight", isAlive: true },
+      { id: "seer340", name: "占い340", role: "seer", isAlive: true },
+      { id: "gray340a", name: "グレー340甲", role: "villager", isAlive: true },
+      { id: "gray340b", name: "グレー340乙", role: "villager", isAlive: true },
+    ];
+    const nightTargets340 = oneMoveState.players.slice(2);
+    let attack340 = true, guard340 = true;
+    // 公開CO前は襲撃先が固定されない
+    const preClaimAttacks = new Set();
+    for (let i = 0; i < 20; i++) {
+      preClaimAttacks.add(await mock339.getNightAction(oneMoveState.players[0], nightTargets340, oneMoveState));
+    }
+    assert(preClaimAttacks.size > 1, "#340 公開CO前は襲撃先を固定しない");
+    oneMoveState.recordStatement({ type: "statement", sender: "seer340",
+      content: "【占い師CO】グレー340甲さんは【村人】でした！" });
+    for (let i = 0; i < 12; i++) {
+      attack340 &&= await mock339.getNightAction(oneMoveState.players[0], nightTargets340, oneMoveState) === "seer340";
+      guard340 &&= await mock339.getNightAction(oneMoveState.players[1], nightTargets340, oneMoveState) === "seer340";
+    }
+    assert(attack340, "#340 襲撃は公開COした調査役を優先する");
+    assert(guard340, "#340 護衛は公開COした調査役を優先して守る");
+
     // #343: 難易度によらず、本人が過去に受け取った調査記録だけが知識範囲。
     // 未来日付や対象が食い違う記録は、投票・夜行動・発言のどれにも使わない。
     const knowledgeState = new GameState();
