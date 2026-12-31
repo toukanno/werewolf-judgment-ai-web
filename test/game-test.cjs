@@ -183,6 +183,23 @@ async function testOnlineAi() {
     assert(await groq.getStatement(voter, state) === "根拠は発言の矛盾です。投票先を絞りましょう。",
       "#347 短く根拠のある台詞はそのまま使われる");
 
+    // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
+    const endgameState = new GameState();
+    endgameState.day = 4;
+    endgameState.players = [
+      { id: "e346a", name: "終盤甲", role: "villager", isAlive: true },
+      { id: "e346b", name: "終盤乙", role: "seer", isAlive: true },
+      { id: "e346c", name: "終盤丙", role: "werewolf", isAlive: true },
+      { id: "e346d", name: "終盤丁", role: "villager", isAlive: true },
+    ];
+    const endgamePrompt = groq._buildPrompt(endgameState.players[0], endgameState, "発言してください");
+    assert(endgamePrompt.includes("生存者") && endgamePrompt.includes("4人") &&
+      endgamePrompt.includes("終盤") && endgamePrompt.includes("公開COの対立"),
+      "#346 終盤プロンプトに生存者数と照合すべき根拠が入る");
+    const earlyState = new GameState(); earlyState.initPlayers("序盤", 9);
+    const earlyPrompt = groq._buildPrompt(earlyState.players[1], earlyState, "発言してください");
+    assert(!earlyPrompt.includes("終盤です"), "#346 序盤プロンプトに終盤指示は入らない");
+
     // #341: オンラインAIが本人の占い白を選んでも、他に投票先があれば確定白へ投票しない
     const whiteState = new GameState();
     whiteState.day = 2;

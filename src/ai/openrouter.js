@@ -250,12 +250,19 @@ class OpenRouterAI {
       privateInfo += "自分が賢狼であること、人狼の仲間、襲撃先とその役職は秘密です。発言で公開しないでください。\n";
     }
 
+    // 終盤ほど根拠の深さが要る (#346)。生存者数は公開情報なので、
+    // 残り人数と「あと何回間違えられるか」を全員同じ形で渡し、
+    // 難易度や台詞の長さではなく盤面の根拠で判断させる。
+    const aliveCount = state.getAlive().length;
+    const endgame = aliveCount <= 5
+      ? `終盤です（生存者${aliveCount}人）。投票や夜行動の前に、公開COの対立、本人の調査結果、処刑と襲撃の履歴を照合し、候補を一人に絞る根拠を述べてください。根拠のない断定はしないでください。\n`
+      : "";
     return `あなたは人狼ゲームのプレイヤーです。
 名前: ${player.name}
 役職: ${roleInfo}
 性格: ${player.personality || "中立的"}
-${privateInfo}生存者: ${alive}
-
+${privateInfo}生存者: ${alive}（${aliveCount}人）
+${endgame}
 最近の議論:
 ${recentLog || "(まだ発言はありません)"}
 
