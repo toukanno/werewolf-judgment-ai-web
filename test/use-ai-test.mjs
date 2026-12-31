@@ -126,5 +126,31 @@ function mount() {
   assert.equal(night.attack, 'b', '一人の失敗で、ほかのAIの夜行動は消えない');
 }
 
+{
+  // #332 投票・夜行動も、cancel 後に遅れて届いた応答は破棄する（手動解決＝仮時計）
+  const alive = ['a', 'b'].map(id => ({ id, name: id, isHuman: false }));
+  const asked = [];
+  let resolveVote;
+  const ai = mountWith({
+    ai: { getVote: p => { asked.push(p.id); return p.id === 'b' ? 'a' : new Promise(r => { resolveVote = r; }); } },
+    getVoteTargets: voter => alive.filter(p => p.id !== voter),
+  }, alive);
+  const voting = ai.getAiVotes(null);
+  ai.cancel(); // 次のフェーズへ進んだ
+  resolveVote('b'); // 遅れて届いた票
+  assert.deepEqual(await voting, {}, 'cancel後に遅れて届いた票は採用しない');
+  assert.deepEqual(asked, ['a'], '破棄後は次のAIにも聞かない');
+
+  let resolveNight;
+  const aiNight = mountWith({
+    getAiNightAction: () => new Promise(r => { resolveNight = r; }),
+  }, [{ id: 'a', name: 'a', isHuman: false }]);
+  const night = aiNight.getAiNightActions();
+  aiNight.cancel();
+  resolveNight('b'); // 遅れて届いた夜行動
+  assert.deepEqual(await night, {}, 'cancel後に遅れて届いた夜行動は採用しない');
+  console.log('✓ #332 cancel後に遅れて届いた投票・夜行動は破棄する');
+}
+
 console.log('✓ #53 #57 #81 一人のAIが失敗しても、全員の票と行動がそろう');
 console.log('✓ #65 #71 #84 遅れて届いた発言は次の日や次の村に混ざらない');
