@@ -24,7 +24,7 @@ tsconfig.json           # TypeScript config
 vercel.json             # Vercel deploy config (npm run build → dist/)
 public/
   favicon.svg           # Wolf favicon
-  og-image.png          # OGP image (1200x630)
+  og.jpg                # OGP image (1200x630)
 src/
   main.tsx              # React entry (createRoot)
   App.tsx               # Screen router (title/lobby/game/result/guide)
