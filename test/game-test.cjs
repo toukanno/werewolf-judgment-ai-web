@@ -50,6 +50,29 @@ async function testRoomRules() {
     invalidRules.voteVisibility === defaultRules.voteVisibility &&
     invalidRules.allowConsecutiveGuard === defaultRules.allowConsecutiveGuard, "不正な設定値には既定値を使う");
 
+  // #344/#345: 難易度・プリセット相当の余分な入力でルールは変わらず、試合中も書き換えられない
+  const configLike = {
+    tieBreak: "skip", voteVisibility: "secret", allowConsecutiveGuard: true,
+    difficulty: "hard", preset: "advanced",
+  };
+  const fromConfig = new GameState(configLike);
+  assert(Object.keys(fromConfig.rules).sort().join() === "allowConsecutiveGuard,tieBreak,voteVisibility" &&
+    !("difficulty" in fromConfig.rules) && !("preset" in fromConfig.rules),
+    "難易度・プリセット指定があっても村のルール項目は増えない");
+  configLike.tieBreak = "random";
+  assert(fromConfig.rules.tieBreak === "skip", "開始後に設定オブジェクトを変えても試合中のルールは変わらない");
+  assert(Object.isFrozen(fromConfig.rules), "試合中のルールは凍結され書き換えられない");
+  try { fromConfig.rules.tieBreak = "random"; } catch { /* 凍結時は例外になる場合がある */ }
+  assert(fromConfig.rules.tieBreak === "skip", "試合中にルールを直接書き換えても反映されない");
+  const sameCompA = new GameState({ tieBreak: "skip" });
+  sameCompA.initPlayers("A", 7, { villager: 4, werewolf: 2, seer: 1 });
+  const sameCompB = new GameState({ tieBreak: "skip", difficulty: "easy", preset: "standard" });
+  sameCompB.initPlayers("B", 7, { villager: 4, werewolf: 2, seer: 1 });
+  const roleCounts = s => s.players.map(p => p.role).sort().join();
+  assert(roleCounts(sameCompA) === roleCounts(sameCompB) &&
+    JSON.stringify(sameCompA.rules) === JSON.stringify(sameCompB.rules),
+    "編成が同じなら難易度・プリセット相当の指定でルールと役職構成が変わらない");
+
   const state = createFixture();
   const logic = new GameLogic(state, new MockAI());
   const tiedBallot = { a: "b", b: "a", c: "a", d: "b", e: "c", dead: "b", paused: "a", unknown: "b" };
