@@ -417,8 +417,19 @@ class MockAI {
       `その視点はありますね。ただ、私はまだ判断できていません。`,
     ];
 
+    // #338: 人間の質問には、同意・反論の定型ではなくまず質問に答える形で返す。
+    // 判断材料が足りない場合は、事実を捏造せずその旨を答える。
+    const isQuestion = /[？?]\s*$|ですか|ますか|でしょうか|どう思いますか|なぜ|どうして/.test(humanMessage.trim());
+    const answers = [
+      `${humanName}さんの質問に答えると、私はまだ決めかねています。公開された発言をもう少し見てから判断します。`,
+      `質問の件ですが、私の考えはまだ固まっていません。根拠になる公開情報が増えたら絞ります。`,
+      `${humanName}さん、答えるとすれば現時点では判断材料が足りません。皆の発言を聞いてから決めます。`,
+    ];
+
     let text;
-    if (team === "werewolf") {
+    if (isQuestion) {
+      text = this._pick(answers);
+    } else if (team === "werewolf") {
       // Wolves lean toward suspicion of the human
       text = Math.random() < 0.65 ? this._pick(disagree) : this._pick(neutral);
     } else {

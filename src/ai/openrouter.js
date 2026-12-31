@@ -326,7 +326,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       const prompt = this._buildPrompt(
         player,
         state,
-        `${humanName}が「${humanMessage}」と発言しました。この発言に対して自然に反応してください（同意・反論・質問など1〜2文）。statement に反応内容を入れてください。`
+        `${humanName}が「${humanMessage}」と発言しました。この発言に対して自然に反応してください（同意・反論・質問など1〜2文）。発言が質問の形なら、まずその質問に答えてください。statement に反応内容を入れてください。`
       );
       const statement = await this._requestStatement(prompt);
       if (statement) return statement;
