@@ -480,7 +480,9 @@ class GameState {
       const raw = localStorage.getItem(GameState.SAVE_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw);
-      if (!data || data.version !== GameState.SAVE_VERSION || data.isGameOver ||
+      // 旧版（version 1・2）は追加項目を下の既定値で補って復元する。未知の将来版は読まない。
+      if (!data || !Number.isInteger(data.version) || data.version < 1 ||
+          data.version > GameState.SAVE_VERSION || data.isGameOver ||
           !Number.isSafeInteger(data.day) || data.day < 1 || !['day', 'vote', 'night'].includes(data.phase) ||
           !Array.isArray(data.players) || data.players.length > 20 ||
           !data.players.every(p => typeof p?.id === 'string' && typeof p.name === 'string' &&

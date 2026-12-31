@@ -173,3 +173,35 @@ for (const broken of ['{', JSON.stringify({ ...legacy, phase: 'unknown' }),
   assert.equal(storage.get(key), broken, '再開可否の確認で元のデータを削除しない');
 }
 console.log('✓ 端末に記録した昼の発言順、決選投票、夜の処刑結果、旧版と終局の扱い');
+
+// 旧版（version 1・2）のセーブも、追加項目を既定値で補って復元し試合を完走できる。
+for (const version of [1, 2]) {
+  const old = new GameState();
+  old.initPlayers('旧村', 5);
+  old.players.forEach((p, i) => { p.role = i === 1 ? 'werewolf' : 'villager'; });
+  assert.equal(old.save(), true);
+  const data = JSON.parse(storage.get(key));
+  data.version = version;
+  for (const field of ['sessionId', 'rules', 'messages', 'runoffIds', 'currentSpeakerIndex',
+    'framed', 'sickWolves', 'suspendedPlayers', 'witchPotions', 'healTargets']) delete data[field];
+  storage.set(key, JSON.stringify(data));
+  const resumed = read();
+  assert.deepEqual(resumed.messages, []);
+  assert.deepEqual(resumed.witchPotions, { revive: true, poison: true });
+  resumed.killPlayer(resumed.players[1].id, 'execution');
+  assert.equal(resumed.checkWinCondition(), 'village', `version ${version} のセーブから完走できる`);
+  resumed.save();
+  assert.equal(storage.has(key), false, '完走後は旧版セーブも端末に残さない');
+}
+// 未知の将来版は読まない。
+{
+  const future = new GameState();
+  future.initPlayers('未来村', 5);
+  assert.equal(future.save(), true);
+  const data = JSON.parse(storage.get(key));
+  data.version = GameState.SAVE_VERSION + 1;
+  storage.set(key, JSON.stringify(data));
+  assert.equal(GameState.hasSavedGame(), false);
+  assert.equal(new GameState().load(), false);
+}
+console.log('✓ 旧版セーブ（version 1・2）の復元と試合完走、未知の将来版の拒否');
