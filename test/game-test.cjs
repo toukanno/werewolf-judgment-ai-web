@@ -234,6 +234,41 @@ async function testOnlineAi() {
     }
     assert(privateVotes.size > 1, "#339 非公開記録の黒報告では投票先を固定しない");
 
+    // #343: 難易度によらず、本人が過去に受け取った調査記録だけが知識範囲。
+    // 未来日付や対象が食い違う記録は、投票・夜行動・発言のどれにも使わない。
+    const knowledgeState = new GameState();
+    knowledgeState.day = 2;
+    knowledgeState.players = [
+      { id: "seer343", name: "占い手343", role: "seer", isAlive: true, readings: {} },
+      { id: "white343", name: "白343", role: "villager", isAlive: true },
+      { id: "gray343", name: "グレー343", role: "werewolf", isAlive: true },
+    ];
+    const seer343 = knowledgeState.players[0];
+    const targets343 = knowledgeState.players.slice(1);
+    const realRandom = Math.random;
+    Math.random = () => 0;
+    try {
+      // 当日（まだ結果が出ていない夜）の白記録では投票先から外れない
+      seer343.readings = { white343: { type: "divine", target: "white343", result: "village", day: 2 } };
+      assert(await mock339.getVote(seer343, targets343, knowledgeState) === "white343",
+        "#343 未来日付の白記録は確定白として使わない");
+      // 記録の対象がキーと食い違う黒記録では投票先を固定しない
+      seer343.readings = { gray343: { type: "divine", target: "white343", result: "werewolf", day: 1 } };
+      assert(await mock339.getVote(seer343, targets343, knowledgeState) === "white343",
+        "#343 対象が食い違う黒記録は投票に使わない");
+      // 未来日付の調査記録は「調査済み」として夜行動の候補から外さない
+      seer343.readings = { white343: { type: "divine", target: "white343", result: "village", day: 2 } };
+      assert(await mock339.getNightAction(seer343, targets343, knowledgeState) === "white343",
+        "#343 未来日付の記録は調査済みとして扱わない");
+      // 対象が食い違う記録を本人の占い結果として発言しない
+      seer343.readings = { white343: { type: "divine", target: "gray343", result: "werewolf", day: 1 } };
+      const statement343 = await mock339.getStatement(seer343, knowledgeState);
+      assert(!statement343.includes("占い師CO") && !statement343.includes("【人狼】"),
+        "#343 対象が食い違う記録を占い結果として発言しない");
+    } finally {
+      Math.random = realRandom;
+    }
+
     for (const [status, body, expected] of [
       [401, { error: "invalid" }, "APIキーが使えない"],
       [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],

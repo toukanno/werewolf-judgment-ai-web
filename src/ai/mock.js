@@ -1,6 +1,18 @@
 const INVESTIGATION_ABILITIES = new Set(['divine', 'sageDiv', 'investigate', 'paladinCheck']);
 
 /**
+ * 本人が過去に受け取った調査記録だけを知識範囲とする (#343)。
+ * 難易度によらず、未来日付（まだ結果が出ていない夜）や対象が食い違う記録は使わない。
+ * オンラインAI側の ownNightReport と同じ検証をオフラインAIにも適用する。
+ */
+function ownReading(player, state, targetId, type) {
+  const reading = player.readings?.[targetId];
+  if (reading?.type !== type || reading.target !== targetId ||
+      !Number.isSafeInteger(reading.day) || reading.day < 1 || reading.day >= state.day) return null;
+  return reading;
+}
+
+/**
  * 本人の調査で白と確定した相手のID。公開COの白は偽占いの可能性があるため含めない。
  * 難易度に依らず、他に投票先があるのに確定白へ投票しないための共通判定 (#341)。
  */
@@ -8,8 +20,9 @@ function confirmedWhiteIds(player, state) {
   const ability = ROLES[state.getEffectiveRole(player.id)]?.ability;
   if (!INVESTIGATION_ABILITIES.has(ability)) return new Set();
   const whites = new Set();
-  for (const [id, reading] of Object.entries(player.readings || {})) {
-    if (reading?.type !== ability) continue;
+  for (const id of Object.keys(player.readings || {})) {
+    const reading = ownReading(player, state, id, ability);
+    if (!reading) continue;
     const isWhite = ability === 'divine' || ability === 'paladinCheck'
       ? reading.result === 'village'
       : ROLES[reading.result]?.team === 'village';
@@ -255,8 +268,9 @@ class MockAI {
     const alive = state.getAlive();
     // 陣営や現在の役職から逆算せず、本人が前夜に受け取った判定だけを報告する。
     const eventType = role === "medium" ? "medium" : roleData?.ability;
-    const reading = Object.values(player.readings || {}).find(entry =>
-      entry?.day === state.day - 1 && entry.type === eventType);
+    const reading = Object.keys(player.readings || {})
+      .map(id => ownReading(player, state, id, eventType))
+      .find(entry => entry?.day === state.day - 1);
     const examined = reading && state.getPlayerById(reading.target);
     const target = examined || this._randomTarget(alive, player.id);
     const names = { target: target ? target.name : "誰か" };
@@ -323,8 +337,8 @@ class MockAI {
     if (INVESTIGATION_ABILITIES.has(ability)) {
       const wolves = [], suspects = [], unknown = [];
       for (const target of targets) {
-        const reading = player.readings?.[target.id];
-        if (reading?.type !== ability) {
+        const reading = ownReading(player, state, target.id, ability);
+        if (!reading) {
           unknown.push(target);
         } else if (ability === 'divine' || ability === 'paladinCheck') {
           // 聖騎士の陽性には狂人なども含まれる。
@@ -424,7 +438,7 @@ class MockAI {
     }
     // 前任者や同じ役職の別人が調べた相手は、本人にとっては未調査。
     if (INVESTIGATION_ABILITIES.has(ability)) {
-      const unscanned = targets.filter(t => player.readings?.[t.id]?.type !== ability);
+      const unscanned = targets.filter(t => !ownReading(player, state, t.id, ability));
       return unscanned.length > 0 ? this._pick(unscanned).id : this._pick(targets).id;
     }
     if (ability === "trap") {
