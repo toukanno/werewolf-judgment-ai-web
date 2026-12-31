@@ -200,6 +200,67 @@ async function testOnlineAi() {
     const earlyPrompt = groq._buildPrompt(earlyState.players[1], earlyState, "発言してください");
     assert(!earlyPrompt.includes("終盤です"), "#346 序盤プロンプトに終盤指示は入らない");
 
+    // #333: 初日から決着までのオフライン試合を自動完走する。
+    // 固定シードの乱数で、投票→処刑→夜行動を繰り返し、勝者が決まるまで進める。
+    const simState = new GameState();
+    simState.initPlayers("完走", 8, { villager: 4, seer: 1, knight: 1, werewolf: 2 });
+    const simLogic = new GameLogic(simState, new MockAI());
+    const realSetTimeout = global.setTimeout;
+    const realRandom333 = Math.random;
+    let seed333 = 123456789;
+    Math.random = () => {
+      seed333 = (seed333 * 1103515245 + 12345) % 2147483648;
+      return seed333 / 2147483648;
+    };
+    global.setTimeout = (fn) => realSetTimeout(fn, 0);
+    let winner333 = null;
+    try {
+      for (let day = 1; day <= 20 && !winner333; day++) {
+        simState.day = day;
+        winner333 = simState.checkWinCondition();
+        if (winner333) break;
+        // 昼: 全員が合法な投票先へ投票する
+        const ballots = {};
+        for (const voter of simState.getAlive()) {
+          const targets = simLogic.getVoteTargets(voter.id);
+          if (targets.length) ballots[voter.id] = await simLogic.ai.getVote(voter, targets, simState);
+        }
+        let vote = simLogic.resolveVote(ballots);
+        if (vote.runoffIds.length) {
+          const runoffBallots = {};
+          for (const voter of simState.getAlive()) {
+            const targets = simLogic.getVoteTargets(voter.id, vote.runoffIds);
+            if (targets.length) runoffBallots[voter.id] = await simLogic.ai.getVote(voter, targets, simState);
+          }
+          vote = simLogic.resolveVote(runoffBallots, vote.runoffIds);
+        }
+        if (vote.executedId) simLogic.handleExecution(vote.executedId);
+        winner333 = simState.checkWinCondition();
+        if (winner333) break;
+        // 夜: 夜行動を持つ全員が合法な対象へ行動する
+        const submitted = {}, actors = {};
+        for (const actor of simState.getAlive()) {
+          const ability = ROLES[simState.getEffectiveRole(actor.id)]?.ability;
+          const targetId = await simLogic.getAiNightAction(actor);
+          if (!ability || !targetId) continue;
+          if (ability === "divine") {
+            submitted.divine = [...(submitted.divine || []), targetId];
+            actors.divine = [...(actors.divine || []), actor.id];
+          } else if (!submitted[ability]) {
+            submitted[ability] = targetId;
+            actors[ability] = actor.id;
+          }
+        }
+        simLogic.resolveNight(submitted, actors);
+        winner333 = simState.checkWinCondition();
+      }
+    } finally {
+      Math.random = realRandom333;
+      global.setTimeout = realSetTimeout;
+    }
+    assert(["village", "werewolf", "fox", "lover", "zombie"].includes(winner333),
+      "#333 オフライン試合が初日から決着まで自動完走する");
+
     // #341: オンラインAIが本人の占い白を選んでも、他に投票先があれば確定白へ投票しない
     const whiteState = new GameState();
     whiteState.day = 2;
