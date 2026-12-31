@@ -152,5 +152,46 @@ function mount() {
   console.log('✓ #332 cancel後に遅れて届いた投票・夜行動は破棄する');
 }
 
+{
+  // #335 多人数村（AI19人）で一人当たりの発言偏りを測る。
+  // 昼の発言は全員ちょうど1回、反応者は座席位置によらず均等に選ばれること。
+  const alive = Array.from({ length: 19 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, isHuman: false }));
+  const counts = new Map(alive.map(p => [p.id, 0]));
+  let ai;
+  renderToString(createElement(() => {
+    ai = useAI({
+      gameState: { getAlive: () => alive },
+      gameLogic: {
+        getAiStatement: async p => { counts.set(p.id, counts.get(p.id) + 1); return '発言'; },
+        getAiReaction: async p => { counts.set(p.id, counts.get(p.id) + 1); return '反応'; },
+      },
+      addMessage: () => {}, setAiSpeaking: () => {}, setSpeakerIndex: () => {}, addSystemMessage: () => {},
+    });
+    return null;
+  }));
+  const realRandom = Math.random;
+  const realSetTimeout = globalThis.setTimeout;
+  let seed = 42;
+  Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  globalThis.setTimeout = fn => { fn(); return 0; };
+  try {
+    await ai.runAiStatements();
+    assert.deepEqual([...counts.values()], Array(19).fill(1), '昼の発言は多人数でも全員ちょうど1回');
+    for (const id of counts.keys()) counts.set(id, 0);
+    const rounds = 3000;
+    for (let i = 0; i < rounds; i++) await ai.getAiReactions('どう思う？');
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    const expected = total / alive.length;
+    for (const [id, count] of counts) {
+      assert.ok(count > expected * 0.75 && count < expected * 1.25,
+        `${id} の反応回数 ${count} が期待値 ${expected.toFixed(1)} から偏っている`);
+    }
+  } finally {
+    Math.random = realRandom;
+    globalThis.setTimeout = realSetTimeout;
+  }
+  console.log('✓ #335 多人数村でも発言は全員1回、反応者は座席位置によらず均等');
+}
+
 console.log('✓ #53 #57 #81 一人のAIが失敗しても、全員の票と行動がそろう');
 console.log('✓ #65 #71 #84 遅れて届いた発言は次の日や次の村に混ざらない');

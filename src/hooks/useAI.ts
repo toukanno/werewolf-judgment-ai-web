@@ -83,7 +83,13 @@ export function useAI({
     const alive = gameState.getAlive().filter((p: any) => !p.isHuman);
     // 1-3 random reactors
     const reactorCount = Math.min(alive.length, 1 + Math.floor(Math.random() * 3));
-    const shuffled = [...alive].sort(() => Math.random() - 0.5);
+    // sort の比較関数を乱数にすると座席位置で選ばれやすさが偏るため、
+    // Fisher-Yates で均等に混ぜる（#335 多人数村の発言偏り）
+    const shuffled = [...alive];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     const reactors = shuffled.slice(0, reactorCount);
 
     for (const player of reactors) {
