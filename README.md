@@ -90,7 +90,7 @@ vercel.json               # Vercel デプロイ設定
 public/
   bgm/                    # 場面別のMP3音源
   favicon.svg             # ファビコン
-  og-image.png            # OGP画像
+  og.jpg                  # OGP画像
 src/
   main.tsx                # React エントリ
   App.tsx                 # 画面ルーティング（title/lobby/game/result/guide）
