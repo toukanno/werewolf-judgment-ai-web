@@ -19,6 +19,43 @@ function confirmedWhiteIds(player, state) {
 }
 
 /**
+ * 公開COで報告された黒と白。非公開の記録や引用は知識範囲外として読まない。
+ * 黒が1人だけで、別の占い視点の白報告と対立しない場合だけ投票先に使う (#339)。
+ * 実際の役職は確認しない。報告は偽占いの可能性があるため、対立時は固定しない。
+ */
+function uncontestedReportedWolf(player, targets, state) {
+  const black = new Set();
+  const white = new Set();
+  const roleByName = new Map(Object.values(ROLES).map(role => [role.name, role]));
+  for (const entry of state.log || []) {
+    if (entry.type !== '発言' || !entry.publicContent ||
+        !Number.isSafeInteger(entry.day) || entry.day > state.day) continue;
+    const text = entry.publicContent;
+    if (!/^【(占い師?|賢者|名探偵)CO】/.test(text)) continue;
+    const mentioned = state.players.filter(p => text.includes(p.name + 'さん'));
+    if (mentioned.length !== 1) continue;
+    const parts = text.split(mentioned[0].name + 'さん');
+    if (parts.length !== 2 || parts[0].includes('】', parts[0].indexOf('】') + 1)) continue;
+    const result = parts[1].match(
+      /^(?:は|の役職は|を占った結果、|を占いました。結果は|→)【([^】]+)】(?:でした|です)?[！。!]?$/)?.[1];
+    if (!result) continue;
+    const reportedRole = roleByName.get(result);
+    if (result === '人狼' || (reportedRole?.team === 'werewolf' && reportedRole.ability === 'attack')) {
+      black.add(mentioned[0].id);
+    } else if (result === '村人' || reportedRole?.team === 'village') {
+      white.add(mentioned[0].id);
+    }
+  }
+  if (black.size !== 1) return null;
+  const [suspect] = black;
+  if (white.has(suspect) || suspect === player.id ||
+      !targets.some(target => target.id === suspect)) return null;
+  if (confirmedWhiteIds(player, state).has(suspect)) return null;
+  if (state.getKnownWerewolves(player.id).some(ally => ally.id === suspect)) return null;
+  return suspect;
+}
+
+/**
  * MockAI - 性格に基づく日本語AI発言生成
  * APIキー不要で動作するダミーAI
  */
@@ -303,6 +340,10 @@ class MockAI {
         if (group.length) return this._pick(group).id;
       }
     }
+
+    // 本人の判定が決め手にならない場合は、対抗のない公開黒報告に従う (#339)。
+    const reported = uncontestedReportedWolf(player, targets, state);
+    if (reported) return reported;
 
     const allies = new Set(state.getKnownWerewolves(player.id).map(ally => ally.id));
     const candidates = targets.filter(target => !allies.has(target.id));

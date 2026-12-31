@@ -195,6 +195,45 @@ async function testOnlineAi() {
     assert(await groq.getVote(whiteState.players[0], whiteTargets, whiteState) === "gray341",
       "#341 賢者の調査で白確定した相手へも投票しない");
 
+    // #339: 公開COの黒報告は、対抗する白報告など別の占い視点と比較してから投票に使う
+    const claimState = new GameState();
+    claimState.day = 2;
+    claimState.players = [
+      { id: "voter339", name: "投票者", role: "villager", isAlive: true },
+      { id: "seer339a", name: "占い甲", role: "seer", isAlive: true },
+      { id: "seer339b", name: "占い乙", role: "madman", isAlive: true },
+      { id: "suspect339", name: "黒疑い", role: "werewolf", isAlive: true },
+      { id: "gray339", name: "グレー339", role: "villager", isAlive: true },
+    ];
+    const claimTargets = claimState.players.slice(1);
+    const mock339 = new MockAI();
+    claimState.recordStatement({ type: "statement", sender: "seer339a",
+      content: "【占い師CO】黒疑いさんは【人狼】でした！" });
+    let uncontested = true;
+    for (let i = 0; i < 12; i++) {
+      uncontested &&= await mock339.getVote(claimState.players[0], claimTargets, claimState) === "suspect339";
+    }
+    assert(uncontested, "#339 対抗のない公開黒報告へ投票する");
+    // 別の占い視点が同じ相手を白と報告したら、黒報告だけで決めず候補内から選ぶ
+    claimState.recordStatement({ type: "statement", sender: "seer339b",
+      content: "【占い師CO】黒疑いさんは【村人】でした！" });
+    const contestedVotes = new Set();
+    for (let i = 0; i < 15; i++) {
+      contestedVotes.add(await mock339.getVote(claimState.players[0], claimTargets, claimState));
+    }
+    assert(contestedVotes.size > 1 && [...contestedVotes].every(id => claimTargets.some(t => t.id === id)),
+      "#339 黒と白の占い視点が対立したら黒報告だけで固定しない");
+    // 非公開の記録にある黒報告は知識範囲外なので投票に使わない
+    const privateClaimState = new GameState();
+    privateClaimState.day = 2;
+    privateClaimState.players = claimState.players.map(p => ({ ...p }));
+    privateClaimState.addLog("内部", "【占い師CO】黒疑いさんは【人狼】でした！", "占い甲");
+    const privateVotes = new Set();
+    for (let i = 0; i < 15; i++) {
+      privateVotes.add(await mock339.getVote(privateClaimState.players[0], claimTargets, privateClaimState));
+    }
+    assert(privateVotes.size > 1, "#339 非公開記録の黒報告では投票先を固定しない");
+
     for (const [status, body, expected] of [
       [401, { error: "invalid" }, "APIキーが使えない"],
       [429, { error: "rate_limit" }, "オンラインAIの利用上限に達した"],
