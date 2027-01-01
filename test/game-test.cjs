@@ -1287,6 +1287,41 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== オンラインAIの連続護衛回避テスト ===");
+  {
+    // #405: #60 はエンジン候補とオフラインAI側の修正で、オンラインAIが
+    // 連続護衛不可設定で前夜の護衛先を返してもそのまま採用され、
+    // エンジンが護衛を無効化して騎士の夜行動が無駄になる穴が残っていた。
+    // 採用せずオフラインAIに選び直させ、護衛可能な候補がなければ行動なし。
+    const guardState = new GameState();
+    guardState.day = 3;
+    const knightOn = { id: "knight_on", name: "騎士ON", role: "knight", isAlive: true };
+    const guardA = { id: "guard_a_on", name: "護衛甲ON", role: "villager", isAlive: true };
+    const guardB = { id: "guard_b_on", name: "護衛乙ON", role: "villager", isAlive: true };
+    guardState.players = [knightOn, guardA, guardB];
+    guardState.lastGuardTarget = "guard_a_on";
+    const aiGuard = new OpenRouterAI("dummy", "groq");
+    const realFetchGuard = global.fetch;
+    try {
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "護衛甲ON" }) } }] });
+      assert(await aiGuard.getNightAction(knightOn, [guardA, guardB], guardState) === "guard_b_on",
+        "オンラインAIが前夜の護衛先を返したら護衛可能な候補へ選び直す");
+      assert(await aiGuard.getNightAction(knightOn, [guardA], guardState) === null,
+        "オンラインAIが前夜の護衛先を返し他に候補がなければ行動なしになる");
+      guardState.lastGuardTarget = null;
+      assert(await aiGuard.getNightAction(knightOn, [guardA, guardB], guardState) === "guard_a_on",
+        "前夜の護衛記録がなければオンラインAIの選択を従来どおり採用する");
+      const guardAllowedState = new GameState({ allowConsecutiveGuard: true });
+      guardAllowedState.day = 3;
+      guardAllowedState.players = [knightOn, guardA, guardB];
+      guardAllowedState.lastGuardTarget = "guard_a_on";
+      assert(await aiGuard.getNightAction(knightOn, [guardA, guardB], guardAllowedState) === "guard_a_on",
+        "連続護衛を許可する設定では前夜の護衛先も従来どおり採用する");
+    } finally {
+      global.fetch = realFetchGuard;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {
