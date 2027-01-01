@@ -8,6 +8,7 @@ const AI_REQUEST_TIMEOUT_MS = 5000;
 /** 失敗の理由を、対戦中の画面に出す短い文にする */
 function describeFailure(error) {
   if (error?.name === "TimeoutError") return "オンラインAIから時間内に返事がなかった";
+  if (error?.truncated) return "オンラインAIの返事が途中で切れた";
   if (error?.status === 401 || error?.status === 403) return "APIキーが使えない";
   if (error?.status === 429) return "オンラインAIの利用上限に達した";
   if (error?.status === 404 || error?.modelUnavailable) return "オンラインAIのモデルが使えない";
@@ -101,6 +102,8 @@ function resolveTarget(targets, name) {
 // 解釈する (#236)。壊れたJSONやオブジェクトでないものは従来どおり不採用。
 // 一応答にJSONオブジェクトが複数ある場合や、同じキーが重複する場合は、
 // 先頭・後勝ちで候補を一つに潰さず、曖昧な応答として不採用にする (#240)。
+// 完全なオブジェクトの前後に途中切れの { が残る応答も、続きがあった可能性を
+// 先頭だけで確定させず不採用にする (#249)。台詞の中の括弧は対象にしない。
 function parseReply(raw) {
   if (typeof raw !== "string") return null;
   const tryParse = text => {
@@ -112,8 +115,9 @@ function parseReply(raw) {
   // { から、文字列内の括弧を数えずに釣り合う } までを候補にし、
   // 解釈できたオブジェクトは全て数える。二つ以上あれば不採用。
   const found = [];
+  const unclosed = [];
   for (let start = raw.indexOf("{"); start !== -1; start = raw.indexOf("{", start + 1)) {
-    let depth = 0, inString = false, escaped = false;
+    let depth = 0, inString = false, escaped = false, closed = false;
     for (let i = start; i < raw.length; i++) {
       const ch = raw[i];
       if (inString) {
@@ -123,17 +127,20 @@ function parseReply(raw) {
       } else if (ch === '"') inString = true;
       else if (ch === "{") depth++;
       else if (ch === "}" && --depth === 0) {
+        closed = true;
         const text = raw.slice(start, i + 1);
         const parsed = tryParse(text);
         if (parsed) {
-          found.push({ text, parsed });
+          found.push({ text, parsed, start, end: i });
           start = i; // 採用候補の内側は数え直さず、後続のオブジェクトを探す
         }
         break;
       }
     }
+    if (!closed) unclosed.push(start);
   }
   if (found.length !== 1) return null;
+  if (unclosed.some(at => at < found[0].start || at > found[0].end)) return null;
   // JSON.parse は重複キーを後勝ちで潰すため、最上位のキーだけ走査して検出する。
   // 文字列内の括弧・コロンは数えず、入れ子のオブジェクトのキーは対象にしない。
   const { text, parsed } = found[0];
@@ -299,6 +306,12 @@ class OpenRouterAI {
       });
     }
     const data = await res.json().catch(() => null);
+
+    // 上限で切れた返事は、解釈できる形でも確定した票・台詞にしない (#249)。
+    // 続きに別の候補や訂正があった可能性を残したまま先頭だけ採用しない。
+    if (data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens") {
+      throw Object.assign(new Error("[AI] 応答が途中で切れました"), { truncated: true });
+    }
 
     const content = data && (cfg.transformResponse
       ? cfg.transformResponse(data)
