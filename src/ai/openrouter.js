@@ -173,15 +173,36 @@ function parseReply(raw) {
 }
 
 /**
+ * action / type で宣言された行動種別が、依頼内容と一致するか確かめる (#233)。
+ * 依頼する形式は statement / target だけだが、別の行動を宣言した整形式の
+ * 応答を、その宣言を無視して票・台詞・夜行動に読み替えない。宣言がある場合は
+ * 依頼内容と一致する既知の種別だけを受け付け、未知・不一致・文字列でない
+ * 種別は不採用にして呼び出し側で代わりのAIに切り替えさせる。
+ */
+function hasUnknownActionKind(parsed, expectedKinds) {
+  return Object.entries(parsed).some(([key, value]) => {
+    const field = key.toLowerCase();
+    return (field === "action" || field === "type") &&
+      (typeof value !== "string" || !expectedKinds.includes(visibleText(value)));
+  });
+}
+
+/**
  * 投票先・夜行動先の回答を候補の一人に対応させる。
  * 名前だけの回答（JSONでない）は、候補に一意に当たる場合だけID化する (#238)。
  * 部分一致・複数名・「A以外」「AかB」・同名候補は候補名と一意に一致しないため
  * 不採用となり、呼び出し側で代わりのAIに選ばせる。target を欠いたJSONも
- * 名前として読み替えず、不採用のままにする。
+ * 名前として読み替えず、不採用のままにする。未知の行動種別を宣言したJSONも
+ * 同様に不採用にする (#233)。
  */
-function resolveTargetReply(targets, raw) {
+function resolveTargetReply(targets, raw, expectedKinds) {
   const parsed = parseReply(raw);
-  if (parsed) return resolveTarget(targets, parsed.target);
+  if (parsed) {
+    if (hasUnknownActionKind(parsed, expectedKinds)) {
+      throw new Error("[AI] 未知の行動種別です");
+    }
+    return resolveTarget(targets, parsed.target);
+  }
   return resolveTarget(targets, visibleText(raw));
 }
 
@@ -322,9 +343,13 @@ class OpenRouterAI {
   }
 
   /** 内部の判断や返答全体を村へ流さず、公開用の発言だけを返す。 */
-  async _requestStatement(prompt) {
+  async _requestStatement(prompt, expectedKinds = ["statement"]) {
     const raw = await this._request([{ role: "user", content: prompt }]);
-    const statement = parseReply(raw)?.statement;
+    const parsed = parseReply(raw);
+    // 未知の行動種別を宣言した発言は確定台詞にしない (#233)。
+    const statement = parsed && !hasUnknownActionKind(parsed, expectedKinds)
+      ? parsed.statement
+      : undefined;
     // 議論の強さと台詞の長さに依存関係を作らない (#347)。
     // 長い台詞ほど強く見えないよう、誰の発言も同じ上限で受け付け、
     // 超えた場合は切り詰めずにオフラインAIの短い発言へ切り替える。
@@ -409,7 +434,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      const picked = resolveTargetReply(targets, raw);
+      const picked = resolveTargetReply(targets, raw, ["vote"]);
       // 本人の調査で確定した白へは、他に投票先がある限り投票しない (#341)。
       // 白しかいない決選では候補内投票を優先し、そのまま採用する。
       const whites = confirmedWhiteIds(player, state);
@@ -435,7 +460,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
         state,
         `${humanName}が「${humanMessage}」と発言しました。この発言に対して自然に反応してください（同意・反論・質問など1〜2文）。発言が質問の形なら、まずその質問に答えてください。statement に反応内容を入れてください。`
       );
-      const statement = await this._requestStatement(prompt);
+      const statement = await this._requestStatement(prompt, ["statement", "reaction"]);
       if (statement) return statement;
     } catch { /* オフラインAIの返事に切り替える */ }
     return new MockAI().getReaction(player, humanMessage, state);
@@ -479,7 +504,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      return resolveTargetReply(availableTargets, raw);
+      return resolveTargetReply(availableTargets, raw, [ability, "nightAction"].filter(kind => typeof kind === "string"));
     } catch {
       const mock = new MockAI();
       return mock.getNightAction(player, targets, state);
