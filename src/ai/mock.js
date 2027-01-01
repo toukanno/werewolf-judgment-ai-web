@@ -1,6 +1,19 @@
 const INVESTIGATION_ABILITIES = new Set(['divine', 'sageDiv', 'investigate', 'paladinCheck']);
 
 /**
+ * テンプレート変数 {target} / {result} / {visitors} を未置換のまま残さない (#232)。
+ * 差し込む名前自体が変数表記を含む場合は全角括弧に替えて、名前として表示する。
+ * 値が無い変数は空文字にし、undefined を表示しない。
+ */
+function escapeTemplateTokens(value) {
+  return String(value).replace(/\{(target|result|visitors)\}/g, '｛$1｝');
+}
+
+function fillTemplate(text, values) {
+  return text.replace(/\{(target|result|visitors)\}/g, (_, key) => values[key] ?? '');
+}
+
+/**
  * 本人が過去に受け取った調査記録だけを知識範囲とする (#343)。
  * 難易度によらず、未来日付（まだ結果が出ていない夜）や対象が食い違う記録は使わない。
  * オンラインAI側の ownNightReport と同じ検証をオフラインAIにも適用する。
@@ -292,7 +305,12 @@ class MockAI {
       .find(entry => entry?.day === state.day - 1);
     const examined = reading && state.getPlayerById(reading.target);
     const target = examined || this._randomTarget(alive, player.id);
-    const names = { target: target ? target.name : "誰か" };
+    const names = {
+      target: escapeTemplateTokens(target ? target.name : "誰か"),
+      visitors: "",
+      result: reading && (role === "seer" || role === "fakeSeer" || role === "medium")
+        ? (reading.result === "werewolf" ? "人狼" : "村人") : "",
+    };
 
     let text;
 
@@ -302,7 +320,6 @@ class MockAI {
     } else if (examined && (role === "seer" || role === "fakeSeer")) {
       const lines = state.day === 2 ? this.seerStatements.co : this.seerStatements.general;
       text = `【占い師CO】${this._pick(lines)}`;
-      text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
     } else if (examined && (role === "sage" || role === "detective") && ROLES[reading.result]) {
       text = `【${roleData.name}CO】昨晩調べた{target}さんの役職は【${ROLES[reading.result].name}】です。`;
     } else if (examined && role === "paladin") {
@@ -310,13 +327,12 @@ class MockAI {
       text = `【聖騎士CO】昨晩調べた{target}さんの判定は【${teamResult}】です。`;
     } else if (examined && role === "housekeeper" && Array.isArray(reading.visitors)) {
       names.visitors = reading.visitors.map(id => state.getPlayerById(id)?.name)
-        .filter(Boolean).map(name => name + "さん").join("、");
+        .filter(Boolean).map(name => escapeTemplateTokens(name) + "さん").join("、");
       text = names.visitors
         ? "【家政婦CO】昨晩、{target}さんの家で見かけたのは{visitors}です。"
         : "【家政婦CO】昨晩、{target}さんの家では誰も見かけませんでした。";
     } else if (examined && role === "medium") {
       text = "【霊能者CO】" + this._pick(this.mediumStatements);
-      text = text.replace("{result}", reading.result === "werewolf" ? "人狼" : "村人");
     } else if (role === "knight" || role === "trapper" || role === "doctor") {
       text = Math.random() > 0.5 ? this._pick(this.knightStatements) : this._pick(this.villageStatements);
     } else if (role === "baker") {
@@ -333,7 +349,7 @@ class MockAI {
       text = this._pick(this.villageStatements);
     }
 
-    text = text.replace(/{(target|visitors)}/g, (_, key) => names[key]);
+    text = fillTemplate(text, names);
 
     // 公開COは必ず先頭に置く。引用中のCOを本人の宣言と誤認させない。
     if (!isDay1 && Math.random() > 0.6 && !text.startsWith("【")) {
@@ -389,11 +405,9 @@ class MockAI {
 
     const roleData = ROLES[state.getEffectiveRole(player.id)];
     const team = roleData ? roleData.team : "village";
-    const alive = state.getAlive();
-    const target = this._randomTarget(alive, player.id);
-    const targetName = target ? target.name : "誰か";
     const human = state.getHuman();
-    const humanName = human ? human.name : "プレイヤー";
+    // 反応文にテンプレート変数はない。名前の変数表記だけ全角化し、引用文は書き換えない (#232)
+    const humanName = escapeTemplateTokens(human ? human.name : "プレイヤー");
     const msgFragment = humanMessage.length > 15 ? humanMessage.substring(0, 15) + "…" : humanMessage;
 
     const agree = [
@@ -442,7 +456,7 @@ class MockAI {
     const mod = this.styleModifiers[player.style] || {};
     if (mod.prefix && Math.random() > 0.5 && !text.startsWith(mod.prefix)) text = mod.prefix + text;
 
-    return text.replace(/{target}/g, targetName);
+    return text;
   }
 
   async getNightAction(player, targets, state) {
