@@ -1082,6 +1082,40 @@ async function runTests() {
   assert(nightBadSeer.divineResults.length === 1 && nightBadSeer.divineTarget === "w",
     "占い師複数: 占い師でない実行者の占いだけが除外され正規の占いは残る");
 
+  // AIプレイヤー選出: sort の比較関数を乱数にすると先頭付近が選ばれやすく偏るため、
+  // 固定シードで各 AI の選出回数が期待値±25%以内に収まることを確認する
+  {
+    let seed = 12345;
+    const originalRandom = Math.random;
+    Math.random = () => {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+    try {
+      const counts = {};
+      const trials = 3000;
+      for (let i = 0; i < trials; i++) {
+        const s = new GameState();
+        s.initPlayers("P", 7, { villager: 4, werewolf: 2, seer: 1 });
+        for (const player of s.players) {
+          if (!player.isHuman) counts[player.id] = (counts[player.id] || 0) + 1;
+        }
+      }
+      const expected = trials * 6 / AI_PLAYERS.length;
+      const biased = AI_PLAYERS.filter(ai => Math.abs((counts[ai.id] || 0) - expected) > expected * 0.25);
+      assert(biased.length === 0,
+        `AI選出が均等（期待値${expected.toFixed(0)}回±25%、偏り: ${biased.map(ai => `${ai.id}=${counts[ai.id] || 0}`).join(",") || "なし"}）`);
+      const s = new GameState();
+      s.initPlayers("P", 7, { villager: 4, werewolf: 2, seer: 1 });
+      assert(new Set(s.players.map(player => player.id)).size === 7,
+        "AI選出で同じプレイヤーが重複しない");
+    } finally {
+      Math.random = originalRandom;
+    }
+  }
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);

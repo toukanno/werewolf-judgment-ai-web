@@ -75,7 +75,12 @@ class GameState {
       [roleList[i], roleList[j]] = [roleList[j], roleList[i]];
     }
 
-    const shuffledAI = [...AI_PLAYERS].sort(() => Math.random() - 0.5);
+    // sort の比較関数を乱数にすると先頭付近の AI が選ばれやすく偏るため Fisher-Yates で混ぜる
+    const shuffledAI = [...AI_PLAYERS];
+    for (let i = shuffledAI.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledAI[i], shuffledAI[j]] = [shuffledAI[j], shuffledAI[i]];
+    }
     const aiCount = playerCount - 1;
 
     this.players = [];
