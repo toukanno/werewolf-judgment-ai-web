@@ -193,15 +193,45 @@ function hasUnknownActionKind(parsed, expectedKinds) {
  * 部分一致・複数名・「A以外」「AかB」・同名候補は候補名と一意に一致しないため
  * 不採用となり、呼び出し側で代わりのAIに選ばせる。target を欠いたJSONも
  * 名前として読み替えず、不採用のままにする。未知の行動種別を宣言したJSONも
- * 同様に不採用にする (#233)。
+ * 同様に不採用にする (#233)。理由が対象でない候補だけを名指しするJSONも
+ * 不採用にする (#239)。
  */
+/**
+ * 理由が投票先でない候補だけを名指ししている応答を検出する (#239)。
+ * target と理由で別人を示す応答は、どちらが意図か判断できないため採用しない。
+ * 理由が投票先を含む場合や、候補を名指ししない場合は矛盾とみなさない。
+ * 名前の照合は resolveTarget と同じく空白の表記ゆれを寄せて行う。
+ */
+function hasConflictingReason(parsed, targets, resolvedId) {
+  const normalize = value => visibleText(value).replace(/[\s\u3000]+/gu, " ").trim();
+  for (const [key, value] of Object.entries(parsed)) {
+    const field = key.toLowerCase();
+    if (field !== "reason" && field !== "rationale" && key !== "理由") continue;
+    if (typeof value !== "string") continue;
+    const text = normalize(value);
+    if (!text) continue;
+    const mentioned = new Set();
+    for (const target of targets) {
+      if (typeof target.name !== "string") continue;
+      const name = normalize(target.name);
+      if (name && text.includes(name)) mentioned.add(target.id);
+    }
+    if (mentioned.size > 0 && !mentioned.has(resolvedId)) return true;
+  }
+  return false;
+}
+
 function resolveTargetReply(targets, raw, expectedKinds) {
   const parsed = parseReply(raw);
   if (parsed) {
     if (hasUnknownActionKind(parsed, expectedKinds)) {
       throw new Error("[AI] 未知の行動種別です");
     }
-    return resolveTarget(targets, parsed.target);
+    const resolvedId = resolveTarget(targets, parsed.target);
+    if (hasConflictingReason(parsed, targets, resolvedId)) {
+      throw new Error("[AI] 対象と理由が一致しません");
+    }
+    return resolvedId;
   }
   return resolveTarget(targets, visibleText(raw));
 }
