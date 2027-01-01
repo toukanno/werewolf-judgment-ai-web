@@ -1187,6 +1187,39 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== 治療候補が全員前夜治療済みのテスト ===");
+  {
+    // #401: 治療可能な候補が残らない場合は、連続治療で対象を死なせてしまう
+    // 除外前の候補から選ばず、行動なし（null）を返す。連続護衛不可の騎士が
+    // 前夜の護衛先しか候補にいない場合と同じ扱いにする。
+    const realSetTimeoutHeal = global.setTimeout;
+    global.setTimeout = (fn) => realSetTimeoutHeal(fn, 0);
+    try {
+      const mockHeal = new MockAI();
+      const healState = new GameState();
+      healState.day = 3;
+      const doctor401 = { id: "doc401", name: "医師", role: "doctor", isAlive: true };
+      const healA = { id: "heal_a", name: "治療甲", role: "villager", isAlive: true };
+      const healB = { id: "heal_b", name: "治療乙", role: "villager", isAlive: true };
+      healState.players = [doctor401, healA, healB];
+      healState.healTargets = { heal_a: 2, heal_b: 2 };
+      assert(await mockHeal.getNightAction(doctor401, [healA, healB], healState) === null,
+        "#401 治療候補が全員前夜治療済みなら行動なしになる");
+      healState.healTargets = { heal_a: 2 };
+      let mixedOk = true;
+      for (let i = 0; i < 10; i++) {
+        if (await mockHeal.getNightAction(doctor401, [healA, healB], healState) !== "heal_b") mixedOk = false;
+      }
+      assert(mixedOk, "#401 治療可能な候補がいる場合はその中から選ぶ");
+      healState.healTargets = {};
+      const anyHeal = await mockHeal.getNightAction(doctor401, [healA, healB], healState);
+      assert(anyHeal === "heal_a" || anyHeal === "heal_b",
+        "#401 前夜の治療記録がなければ従来どおり候補内から選ぶ");
+    } finally {
+      global.setTimeout = realSetTimeoutHeal;
+    }
+  }
+
   console.log("\n=== オンラインAIの候補なし・フォールバックテスト ===");
   {
     // 投票候補が空・未指定なら、オンラインAIはAPIを呼ばず行動なしを返す。
