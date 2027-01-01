@@ -74,6 +74,13 @@ const AI_PROVIDER_CONFIGS = {
   }
 };
 
+// ゼロ幅文字は trim では消えず、空白だけの応答が空表示になる (#241)。
+// 見える文字があるかは、空白とゼロ幅文字を取り除いて判定する。
+const INVISIBLE_CHARS = /[​‌‍⁠﻿]/gu;
+function visibleText(value) {
+  return typeof value === "string" ? value.replace(INVISIBLE_CHARS, "").trim() : "";
+}
+
 /** AIが答えた名前を候補の一人に対応させる。読み取れない答えは例外にし、呼び出し側で代わりのAIに選ばせる。 */
 function resolveTarget(targets, name) {
   const exact = targets.filter(target => target.name === name);
@@ -81,7 +88,7 @@ function resolveTarget(targets, name) {
   // 全角空白と半角空白の差や前後の空白だけでは別人とみなさない (#245)。
   // 正規化後に複数候補へ当たる場合は特定できないものとして扱う。
   if (typeof name !== "string") throw new Error("[AI] 対象を特定できません");
-  const normalize = value => value.replace(/[\s\u3000]+/gu, " ").trim();
+  const normalize = value => visibleText(value).replace(/[\s\u3000]+/gu, " ").trim();
   const normalized = normalize(name);
   const matches = targets.filter(target =>
     typeof target.name === "string" && normalize(target.name) === normalized);
@@ -249,7 +256,7 @@ class OpenRouterAI {
       ? cfg.transformResponse(data)
       : data.choices?.[0]?.message?.content);
 
-    if (typeof content !== "string" || !content.trim()) throw new Error("[AI] 応答が空です");
+    if (!visibleText(content)) throw new Error("[AI] 応答が空です");
     return content;
   }
 
@@ -260,8 +267,8 @@ class OpenRouterAI {
     // 議論の強さと台詞の長さに依存関係を作らない (#347)。
     // 長い台詞ほど強く見えないよう、誰の発言も同じ上限で受け付け、
     // 超えた場合は切り詰めずにオフラインAIの短い発言へ切り替える。
-    if (typeof statement === "string" && statement.trim() &&
-        [...statement.trim()].length <= 140) return statement.trim();
+    const visible = visibleText(statement);
+    if (visible && [...visible].length <= 140) return visible;
     this.onFailure?.("オンラインAIの発言を読み取れなかった");
     return null;
   }
