@@ -465,6 +465,9 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
    * Get AI vote
    */
   async getVote(player, targets, state) {
+    // 候補が空・未指定なら選ぶ相手がいない。夜行動と同じくAPIを呼ばず
+    // 行動なしを返し、無駄な通信と失敗通知を出さない。
+    if (!Array.isArray(targets) || targets.length === 0) return null;
     try {
       const targetList = targets.map(t => t.name).join("、");
       const prompt = this._buildPrompt(
@@ -511,6 +514,10 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
    * Get AI night action
    */
   async getNightAction(player, targets, state) {
+    // 候補未指定の場合は生存者から導出した候補をフォールバックにも使う。
+    // 元の引数をそのまま渡すと、オフラインAIは候補なしとして行動なしを
+    // 返してしまい、オンライン失敗時に夜行動が丸ごと抜け落ちる。
+    let fallbackTargets = targets;
     try {
       const effectiveRoleId = state ? state.getEffectiveRole(player.id) : player.role;
       const role = ROLES[effectiveRoleId];
@@ -520,6 +527,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
         ? targets
         : (state ? state.getAlive().filter(p => p.id !== player.id) : []);
       if (availableTargets.length === 0) return null;
+      fallbackTargets = availableTargets;
 
       const targetList = availableTargets.map(p => p.name).join("、");
       const ability = role.ability;
@@ -548,7 +556,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       return resolveTargetReply(availableTargets, raw, [ability, "nightAction"].filter(kind => typeof kind === "string"));
     } catch {
       const mock = new MockAI();
-      return mock.getNightAction(player, targets, state);
+      return mock.getNightAction(player, fallbackTargets, state);
     }
   }
 }

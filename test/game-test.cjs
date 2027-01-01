@@ -1187,6 +1187,42 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== オンラインAIの候補なし・フォールバックテスト ===");
+  {
+    // 投票候補が空・未指定なら、オンラインAIはAPIを呼ばず行動なしを返す。
+    // 夜行動は候補未指定でも生存者から候補を導出するが、オンライン失敗時の
+    // フォールバックへその候補を渡しておらず、夜行動が抜け落ちていた。
+    const fbState = new GameState();
+    fbState.day = 2;
+    fbState.players = [
+      { id: "fb_seer", name: "占い師FB", role: "seer", isAlive: true, readings: {} },
+      { id: "fb_v", name: "村人FB", role: "villager", isAlive: true },
+      { id: "fb_w", name: "人狼FB", role: "werewolf", isAlive: true },
+      { id: "fb_h", name: "人間FB", role: "villager", isAlive: true, isHuman: true },
+    ];
+    const fbAi = new OpenRouterAI("dummy", "groq");
+    let fbCalls = 0;
+    const realFetchFb = global.fetch;
+    try {
+      global.fetch = async () => {
+        fbCalls++;
+        return Response.json({ choices: [{ message: { content: JSON.stringify({ target: "村人FB" }) } }] });
+      };
+      assert(await fbAi.getVote(fbState.players[0], [], fbState) === null && fbCalls === 0,
+        "投票候補が空ならAPIを呼ばず行動なしになる");
+      assert(await fbAi.getVote(fbState.players[0], undefined, fbState) === null && fbCalls === 0,
+        "投票候補が未指定でもAPIを呼ばず行動なしになる");
+      global.fetch = async () => { fbCalls++; throw new Error("network down"); };
+      const fbNight = await fbAi.getNightAction(fbState.players[0], undefined, fbState);
+      assert(["fb_v", "fb_w", "fb_h"].includes(fbNight),
+        "夜行動の候補未指定＋オンライン失敗でも生存者から選ぶ");
+      assert(await fbAi.getNightAction(fbState.players[0], [], fbState) === null,
+        "夜行動の候補が空なら従来どおり行動なしになる");
+    } finally {
+      global.fetch = realFetchFb;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {
