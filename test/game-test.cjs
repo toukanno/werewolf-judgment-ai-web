@@ -230,6 +230,33 @@ async function testOnlineAi() {
     assert(await groq.getVote(voter, exactTargets, state) === "fw_full",
       "#245 空白の種類だけ違う候補がいても完全一致を優先する");
 
+    // #241: 空白だけの応答で会話を止めない。生の空白、空白だけの
+    // statement、ゼロ幅文字だけの statement（trim では消えない）は
+    // いずれも採用せず、見える発言へ切り替える。
+    for (const content of ["   ", "　", JSON.stringify({ statement: " 　" }),
+        JSON.stringify({ statement: "​‌‍" })]) {
+      global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+      const blankFallback = await groq.getStatement(voter, state);
+      assert(typeof blankFallback === "string" &&
+        blankFallback.replace(/[\s　​‌‍⁠﻿]/gu, "").length > 0,
+        "#241 空白だけの応答でも見える発言になる: " + JSON.stringify(content));
+    }
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ statement: "​" }) } }] });
+    const blankReaction = await groq.getReaction(voter, "どう思いますか？", state);
+    assert(blankReaction.replace(/[\s　​‌‍⁠﻿]/gu, "").length > 0,
+      "#241 空白だけの反応でも見える返事になる");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "　​" }) } }] });
+    const blankVote = await groq.getVote(voter, targets, state);
+    assert(targets.some(t => t.id === blankVote),
+      "#241 空白だけの投票先でも候補内の票になる");
+    // 見える文字に混ざったゼロ幅文字は取り除いて発言として使う。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ statement: "根拠​は矛盾です。" }) } }] });
+    assert(await groq.getStatement(voter, state) === "根拠は矛盾です。",
+      "#241 ゼロ幅文字を取り除いた発言を使う");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;
