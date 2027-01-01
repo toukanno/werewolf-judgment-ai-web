@@ -317,6 +317,43 @@ async function testOnlineAi() {
       nightState238) === "b238",
       "#238 名前だけの夜行動回答を一意に解決する");
 
+    // #240: 一応答に複数の票候補があっても勝手に票を作らない。
+    // target キーの重複は JSON.parse が後勝ちで一つに潰し、JSONオブジェクトが
+    // 二つ並ぶと先頭だけが採用されていたため、どちらも曖昧な応答として
+    // オフラインAIの候補内選択へ切り替える。配列・targets 形式も採用しない。
+    const multiTargets = [
+      { id: "multi_first", name: "先頭候補240" },
+      { id: "multi_tanaka", name: "田中 太郎" },
+      { id: "multi_sato", name: "佐藤 花" },
+    ];
+    const realRandom240 = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const content of [
+        '{"target":"田中 太郎","target":"佐藤 花"}',
+        '{"target":"田中 太郎"} {"target":"佐藤 花"}',
+        JSON.stringify({ target: ["田中 太郎", "佐藤 花"] }),
+        JSON.stringify({ targets: ["田中 太郎", "佐藤 花"] }),
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        assert(await groq.getVote(voter, multiTargets, state) === "multi_first",
+          "#240 複数候補の応答から勝手に票を作らない: " + content);
+      }
+      // 発言でも重複キーの後勝ちを採用しない。
+      global.fetch = async () => Response.json({ choices: [{ message: {
+        content: '{"statement":"一つ目の発言です。","statement":"二つ目の発言です。"}' } }] });
+      const dupStatement = await groq.getStatement(voter, state);
+      assert(dupStatement !== "二つ目の発言です。" && dupStatement.length > 0,
+        "#240 重複キーの発言を後勝ちで採用しない");
+    } finally {
+      Math.random = realRandom240;
+    }
+    // 候補が一つの通常応答は従来どおり採用する。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "佐藤 花" }) } }] });
+    assert(await groq.getVote(voter, multiTargets, state) === "multi_sato",
+      "#240 候補一つの通常応答は採用する");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;

@@ -99,6 +99,8 @@ function resolveTarget(targets, name) {
 // JSON.parse の例外には返答の一部が含まれるので、本文をログや例外に残さない。
 // コードフェンスや短い前置き・後置きで囲まれていても、中身がJSONオブジェクトなら
 // 解釈する (#236)。壊れたJSONやオブジェクトでないものは従来どおり不採用。
+// 一応答にJSONオブジェクトが複数ある場合や、同じキーが重複する場合は、
+// 先頭・後勝ちで候補を一つに潰さず、曖昧な応答として不採用にする (#240)。
 function parseReply(raw) {
   if (typeof raw !== "string") return null;
   const tryParse = text => {
@@ -107,9 +109,9 @@ function parseReply(raw) {
       return value && typeof value === "object" && !Array.isArray(value) ? value : null;
     } catch { return null; }
   };
-  const direct = tryParse(raw.trim());
-  if (direct) return direct;
-  // 最初の { から、文字列内の括弧を数えずに釣り合う } までを候補にする。
+  // { から、文字列内の括弧を数えずに釣り合う } までを候補にし、
+  // 解釈できたオブジェクトは全て数える。二つ以上あれば不採用。
+  const found = [];
   for (let start = raw.indexOf("{"); start !== -1; start = raw.indexOf("{", start + 1)) {
     let depth = 0, inString = false, escaped = false;
     for (let i = start; i < raw.length; i++) {
@@ -121,13 +123,46 @@ function parseReply(raw) {
       } else if (ch === '"') inString = true;
       else if (ch === "{") depth++;
       else if (ch === "}" && --depth === 0) {
-        const parsed = tryParse(raw.slice(start, i + 1));
-        if (parsed) return parsed;
+        const text = raw.slice(start, i + 1);
+        const parsed = tryParse(text);
+        if (parsed) {
+          found.push({ text, parsed });
+          start = i; // 採用候補の内側は数え直さず、後続のオブジェクトを探す
+        }
         break;
       }
     }
   }
-  return null;
+  if (found.length !== 1) return null;
+  // JSON.parse は重複キーを後勝ちで潰すため、最上位のキーだけ走査して検出する。
+  // 文字列内の括弧・コロンは数えず、入れ子のオブジェクトのキーは対象にしない。
+  const { text, parsed } = found[0];
+  const keys = new Set();
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") depth--;
+    else if (ch === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') {
+        if (text[end] === "\\") end++;
+        end++;
+      }
+      if (depth === 1) {
+        let next = end + 1;
+        while (next < text.length && /\s/.test(text[next])) next++;
+        if (text[next] === ":") {
+          let key;
+          try { key = JSON.parse(text.slice(i, end + 1)); } catch { return null; }
+          if (keys.has(key)) return null;
+          keys.add(key);
+        }
+      }
+      i = end;
+    }
+  }
+  return parsed;
 }
 
 /**
