@@ -569,6 +569,14 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
           && picked != null && picked === state?.lastGuardTarget) {
         throw new Error("[AI] 連続護衛になる対象を避ける");
       }
+      // 襲撃で人狼仲間を採用すると、エンジンが候補外として襲撃を取り除き
+      // その夜の襲撃が丸ごと無駄になるため採用しない。オフラインAIは
+      // 仲間を除外して選び直し、残らなければ行動なしを返す（エンジン候補と
+      // オフライン側は除外済みだが、オンライン側に同じ判定がなかった）。
+      if (ability === "attack" && picked != null && typeof state?.getKnownWerewolves === "function"
+          && state.getKnownWerewolves(player.id).some(ally => ally.id === picked)) {
+        throw new Error("[AI] 人狼仲間への襲撃を避ける");
+      }
       return picked;
     } catch {
       const mock = new MockAI();

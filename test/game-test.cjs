@@ -1322,6 +1322,34 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== オンラインAIの仲間襲撃回避テスト ===");
+  {
+    // #407: エンジン候補とオフラインAIは襲撃で人狼仲間を除外済みだが、
+    // オンラインAIが仲間を返してもそのまま採用され、エンジンが襲撃を
+    // 取り除いてその夜の襲撃が無駄になる穴が残っていた。
+    // 採用せずオフラインAIに選び直させ、襲撃可能な候補がなければ行動なし。
+    const attackState = new GameState();
+    attackState.day = 2;
+    const wolfOn = { id: "wolf_on", name: "狼甲ON", role: "werewolf", isAlive: true };
+    const allyOn = { id: "ally_on", name: "狼乙ON", role: "werewolf", isAlive: true };
+    const villagerOn = { id: "villager_on", name: "村人ON", role: "villager", isAlive: true };
+    attackState.players = [wolfOn, allyOn, villagerOn];
+    const aiAttack = new OpenRouterAI("dummy", "groq");
+    const realFetchAttack = global.fetch;
+    try {
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "狼乙ON" }) } }] });
+      assert(await aiAttack.getNightAction(wolfOn, [allyOn, villagerOn], attackState) === "villager_on",
+        "オンラインAIが人狼仲間を返したら襲撃可能な候補へ選び直す");
+      assert(await aiAttack.getNightAction(wolfOn, [allyOn], attackState) === null,
+        "オンラインAIが人狼仲間を返し他に候補がなければ行動なしになる");
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "村人ON" }) } }] });
+      assert(await aiAttack.getNightAction(wolfOn, [allyOn, villagerOn], attackState) === "villager_on",
+        "オンラインAIが仲間でない相手を返したら従来どおり採用する");
+    } finally {
+      global.fetch = realFetchAttack;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {
