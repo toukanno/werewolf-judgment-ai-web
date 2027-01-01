@@ -1149,6 +1149,44 @@ async function runTests() {
   await testRoomRules();
   await testOnlineAi();
 
+  console.log("\n=== 夜行動の候補なしテスト ===");
+  {
+    // 候補が空のときは、能力によらず例外ではなく行動なし（null）を返す。
+    // 襲撃・護衛・霊能は従来から null だったが、占い・罠・治療などは
+    // 空配列から選ぼうとして TypeError になっていた。
+    const realSetTimeoutEmpty = global.setTimeout;
+    global.setTimeout = (fn) => realSetTimeoutEmpty(fn, 0);
+    try {
+      const mockEmpty = new MockAI();
+      const emptyState = new GameState();
+      emptyState.day = 2;
+      let emptyOk = true;
+      let missingOk = true;
+      for (const [roleId, roleData] of Object.entries(ROLES)) {
+        if (!roleData.nightAction) continue;
+        const actor = { id: "actor_" + roleId, name: "役職者", role: roleId, isAlive: true };
+        emptyState.players = [actor, { id: "other", name: "相手", role: "villager", isAlive: true }];
+        try {
+          if (await mockEmpty.getNightAction(actor, [], emptyState) !== null) emptyOk = false;
+        } catch { emptyOk = false; }
+        try {
+          if (await mockEmpty.getNightAction(actor, undefined, emptyState) !== null) missingOk = false;
+        } catch { missingOk = false; }
+      }
+      assert(emptyOk, "候補が空なら全ての夜能力で例外なく行動なしになる");
+      assert(missingOk, "候補が未指定でも全ての夜能力で例外なく行動なしになる");
+      const seerState = new GameState();
+      seerState.day = 2;
+      const seerActor = { id: "seer_empty", name: "占い師", role: "seer", isAlive: true };
+      const seerTarget = { id: "target_empty", name: "対象", role: "villager", isAlive: true };
+      seerState.players = [seerActor, seerTarget];
+      assert(await mockEmpty.getNightAction(seerActor, [seerTarget], seerState) === "target_empty",
+        "候補がある夜行動は従来どおり候補内から選ぶ");
+    } finally {
+      global.setTimeout = realSetTimeoutEmpty;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {
