@@ -466,6 +466,10 @@ class MockAI {
     const roleData = ROLES[role];
     if (!roleData || !roleData.nightAction) return null;
 
+    // 候補が空・未指定なら、能力によらず行動なしを返す。占い・罠・治療などは
+    // 空配列から選ぼうとして例外になっていたため、襲撃・護衛と同じ扱いにそろえる。
+    if (!Array.isArray(targets) || targets.length === 0) return null;
+
     const ability = roleData.ability;
 
     // Medium has no night choice — result is automatic from executedToday
