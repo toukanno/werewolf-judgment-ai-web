@@ -130,6 +130,19 @@ function parseReply(raw) {
   return null;
 }
 
+/**
+ * 投票先・夜行動先の回答を候補の一人に対応させる。
+ * 名前だけの回答（JSONでない）は、候補に一意に当たる場合だけID化する (#238)。
+ * 部分一致・複数名・「A以外」「AかB」・同名候補は候補名と一意に一致しないため
+ * 不採用となり、呼び出し側で代わりのAIに選ばせる。target を欠いたJSONも
+ * 名前として読み替えず、不採用のままにする。
+ */
+function resolveTargetReply(targets, raw) {
+  const parsed = parseReply(raw);
+  if (parsed) return resolveTarget(targets, parsed.target);
+  return resolveTarget(targets, visibleText(raw));
+}
+
 // 同じ能力でも判定の権限は役職によって異なる（例: 賢狼と通常の人狼）。
 const NIGHT_REPORTS = new Map([
   ["seer", ["divine", "占い結果"]],
@@ -348,7 +361,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      const picked = resolveTarget(targets, parseReply(raw)?.target);
+      const picked = resolveTargetReply(targets, raw);
       // 本人の調査で確定した白へは、他に投票先がある限り投票しない (#341)。
       // 白しかいない決選では候補内投票を優先し、そのまま採用する。
       const whites = confirmedWhiteIds(player, state);
@@ -418,7 +431,7 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      return resolveTarget(availableTargets, parseReply(raw)?.target);
+      return resolveTargetReply(availableTargets, raw);
     } catch {
       const mock = new MockAI();
       return mock.getNightAction(player, targets, state);
