@@ -126,9 +126,12 @@ function ownNightReport(player, state, roleId) {
       if (typeof reading.result !== "string" || !Object.hasOwn(ROLES, reading.result)) continue;
       value = ROLES[reading.result].name;
     }
-    lines.push(`${target.name}: ${value}（${reading.day}日目の夜）`);
+    lines.push({ day: reading.day, id, text: `${target.name}: ${value}（${reading.day}日目の夜）` });
   }
-  return `${label}: ${lines.join("、") || "(なし)"}\n`;
+  // 観測情報の提示順を記録の登録順に依存させない (#331)。
+  // 最終日でも同じ観測は同じ順序で渡るよう、調査した夜の順にそろえる。
+  lines.sort((a, b) => a.day - b.day || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return `${label}: ${lines.map(line => line.text).join("、") || "(なし)"}\n`;
 }
 
 class OpenRouterAI {
