@@ -553,7 +553,14 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       );
 
       const raw = await this._request([{ role: "user", content: prompt }]);
-      return resolveTargetReply(availableTargets, raw, [ability, "nightAction"].filter(kind => typeof kind === "string"));
+      const picked = resolveTargetReply(availableTargets, raw, [ability, "nightAction"].filter(kind => typeof kind === "string"));
+      // 前夜に治療した相手への連続治療は対象を死なせてしまうため採用しない。
+      // オフラインAIは治療可能な候補だけから選び直し、残らなければ行動なし
+      // を返す (#401 はオフライン側のみで、オンライン側に同じ穴が残っていた)。
+      if (ability === "heal" && state?.healTargets?.[picked] === state.day - 1) {
+        throw new Error("[AI] 連続治療になる対象を避ける");
+      }
+      return picked;
     } catch {
       const mock = new MockAI();
       return mock.getNightAction(player, fallbackTargets, state);
