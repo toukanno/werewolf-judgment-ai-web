@@ -206,6 +206,30 @@ async function testOnlineAi() {
     assert(typeof fallback236 === "string" && fallback236.length > 0 &&
       !fallback236.includes("壊れたJSON"), "#236 壊れたJSONは採用しない");
 
+    // #245: 全角空白と半角空白の差や前後の空白で、既知の名前を
+    // 別人のように扱って投票先を落とさない。完全一致があればそちらを優先する。
+    const spacedTargets = [
+      ...Array.from({ length: 18 }, (_, i) => ({ id: "fw_other_" + i, name: "候補" + i })),
+      { id: "fw_tanaka", name: "田中 太郎" },
+      { id: "fw_sato", name: "佐藤 花" },
+    ];
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "田中　太郎" }) } }] });
+    assert(await groq.getVote(voter, spacedTargets, state) === "fw_tanaka",
+      "#245 全角空白で書かれた名前も同じ候補として投票する");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "　佐藤 花　" }) } }] });
+    assert(await groq.getVote(voter, spacedTargets, state) === "fw_sato",
+      "#245 前後の全角空白は名前の差として扱わない");
+    const exactTargets = [
+      { id: "fw_half", name: "田中 太郎" },
+      { id: "fw_full", name: "田中　太郎" },
+    ];
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "田中　太郎" }) } }] });
+    assert(await groq.getVote(voter, exactTargets, state) === "fw_full",
+      "#245 空白の種類だけ違う候補がいても完全一致を優先する");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;
