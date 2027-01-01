@@ -257,6 +257,66 @@ async function testOnlineAi() {
     assert(await groq.getStatement(voter, state) === "根拠は矛盾です。",
       "#241 ゼロ幅文字を取り除いた発言を使う");
 
+    // #238: 名前だけの回答は、候補に一意に当たる場合だけID化する。
+    // JSON形式でなくても投票先・夜行動先として使えるようにし、
+    // 部分一致・複数名・否定や選択の表現・同名候補は勝手に特定しない。
+    const nameOnlyTargets = [
+      ...Array.from({ length: 18 }, (_, i) => ({ id: "name_other_" + i, name: "候補" + i })),
+      { id: "name_tanaka", name: "田中 太郎" },
+      { id: "name_sato", name: "佐藤 花" },
+    ];
+    for (const [content, expected] of [
+      ["田中 太郎", "name_tanaka"],
+      ["　佐藤 花　", "name_sato"],
+      ["田中　太郎", "name_tanaka"],
+    ]) {
+      global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+      assert(await groq.getVote(voter, nameOnlyTargets, state) === expected,
+        "#238 名前だけの投票回答を一意に解決する: " + JSON.stringify(content));
+    }
+    // 特定できない回答は採用せず、オフラインAIの候補内選択へ切り替える。
+    // 乱数を固定し、切り替え先が先頭候補になることで「特定しなかった」ことを確かめる。
+    const realRandom238 = Math.random;
+    Math.random = () => 0;
+    try {
+      const ambiguousTargets = [
+        { id: "name_first", name: "先頭候補" },
+        { id: "name_dup_a", name: "同名さん" },
+        { id: "name_dup_b", name: "同名さん" },
+        { id: "name_tanaka2", name: "田中 太郎" },
+        { id: "name_sato2", name: "佐藤 花" },
+      ];
+      for (const content of [
+        "同名さん",           // 同名候補が複数いて一意でない
+        "田中",               // 部分一致
+        "田中 太郎、佐藤 花", // 複数名
+        "田中 太郎以外",      // 否定
+        "田中 太郎か佐藤 花", // 選択
+        JSON.stringify({ statement: "田中 太郎" }), // target欠落のJSONは名前として扱わない
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        assert(await groq.getVote(voter, ambiguousTargets, state) === "name_first",
+          "#238 特定できない名前回答はID化しない: " + content);
+      }
+    } finally {
+      Math.random = realRandom238;
+    }
+    // 夜行動でも名前だけの回答を同じ規則で解決する。
+    const nightState238 = new GameState();
+    nightState238.day = 2;
+    nightState238.players = [
+      { id: "seer238", name: "占い238", role: "seer", isAlive: true, readings: {} },
+      { id: "a238", name: "甲238", role: "villager", isAlive: true },
+      { id: "b238", name: "乙238", role: "werewolf", isAlive: true },
+      { id: "human238", name: "人間238", role: "villager", isAlive: true, isHuman: true },
+    ];
+    global.fetch = async () => Response.json({ choices: [{ message: { content: "乙238" } }] });
+    assert(await groq.getNightAction(
+      nightState238.players[0],
+      nightState238.players.filter(p => p.id !== "seer238"),
+      nightState238) === "b238",
+      "#238 名前だけの夜行動回答を一意に解決する");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;
