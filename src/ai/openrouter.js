@@ -93,8 +93,19 @@ function resolveTarget(targets, name) {
   const normalized = normalize(name);
   const matches = targets.filter(target =>
     typeof target.name === "string" && normalize(target.name) === normalized);
-  if (matches.length !== 1) throw new Error("[AI] 対象を特定できません");
-  return matches[0].id;
+  if (matches.length === 1) return matches[0].id;
+  if (matches.length > 1) throw new Error("[AI] 対象を特定できません");
+  // ゲーム内の発言は「名前さん」形式が標準のため、末尾の敬称だけが余分な
+  // 回答も同一人物として扱う (#395)。敬称を外して一意に当たる場合だけ
+  // 採用し、複数候補へ当たる場合は特定できないものとして扱う。候補名
+  // そのものが「さん」で終わる場合は、上の完全一致・正規化一致が優先される。
+  const stripped = normalized.replace(/さん$/u, "");
+  if (stripped && stripped !== normalized) {
+    const honorificMatches = targets.filter(target =>
+      typeof target.name === "string" && normalize(target.name) === stripped);
+    if (honorificMatches.length === 1) return honorificMatches[0].id;
+  }
+  throw new Error("[AI] 対象を特定できません");
 }
 
 // JSON.parse の例外には返答の一部が含まれるので、本文をログや例外に残さない。

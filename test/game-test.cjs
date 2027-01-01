@@ -230,6 +230,42 @@ async function testOnlineAi() {
     assert(await groq.getVote(voter, exactTargets, state) === "fw_full",
       "#245 空白の種類だけ違う候補がいても完全一致を優先する");
 
+    // #395: ゲーム内の発言は「名前さん」形式が標準のため、末尾の敬称だけが
+    // 余分な回答も同一人物として解決する。候補名そのものが「さん」で終わる
+    // 場合は完全一致を優先し、敬称を外した後に複数候補へ当たる場合は
+    // 特定できないものとしてオフラインAIへ切り替える。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "田中 太郎さん" }) } }] });
+    assert(await groq.getVote(voter, spacedTargets, state) === "fw_tanaka",
+      "#395 敬称付きのJSON投票先も同じ候補として投票する");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: "佐藤 花さん" } }] });
+    assert(await groq.getVote(voter, spacedTargets, state) === "fw_sato",
+      "#395 敬称付きの名前だけの回答も同じ候補として投票する");
+    const sanTargets = [
+      { id: "san_base", name: "田中 太郎" },
+      { id: "san_full", name: "田中 太郎さん" },
+    ];
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ target: "田中 太郎さん" }) } }] });
+    assert(await groq.getVote(voter, sanTargets, state) === "san_full",
+      "#395 候補名そのものが「さん」で終わる場合は完全一致を優先する");
+    const realRandom395 = Math.random;
+    Math.random = () => 0;
+    try {
+      const ambiguousSanTargets = [
+        { id: "san_first", name: "先頭候補395" },
+        { id: "san_a", name: "田中 太郎" },
+        { id: "san_b", name: "田中　太郎" },
+      ];
+      global.fetch = async () => Response.json({ choices: [{ message: {
+        content: JSON.stringify({ target: "田中 太郎さん" }) } }] });
+      assert(await groq.getVote(voter, ambiguousSanTargets, state) === "san_first",
+        "#395 敬称を外した後に複数候補へ当たる場合は特定しない");
+    } finally {
+      Math.random = realRandom395;
+    }
+
     // #241: 空白だけの応答で会話を止めない。生の空白、空白だけの
     // statement、ゼロ幅文字だけの statement（trim では消えない）は
     // いずれも採用せず、見える発言へ切り替える。
