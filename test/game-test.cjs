@@ -354,6 +354,50 @@ async function testOnlineAi() {
     assert(await groq.getVote(voter, multiTargets, state) === "multi_sato",
       "#240 候補一つの通常応答は採用する");
 
+    // #239: 投票先と理由が別人の場合は、その票を採用しない。
+    // 理由が候補のうち投票先でない人だけを名指ししている応答は、target と
+    // 理由のどちらが意図か判断できないため、オフラインAIの候補内選択へ
+    // 切り替える。理由が投票先を含む場合や候補を名指ししない場合は採用する。
+    const realRandom239 = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const content of [
+        JSON.stringify({ target: "田中 太郎", reason: "佐藤 花が一番怪しいから" }),
+        JSON.stringify({ target: "田中 太郎", 理由: "佐藤 花に投票すべきだと思う" }),
+        JSON.stringify({ target: "田中 太郎", rationale: "佐藤 花の発言が矛盾している" }),
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        assert(await groq.getVote(voter, multiTargets, state) === "multi_first",
+          "#239 理由が別人の票は採用しない: " + content);
+      }
+    } finally {
+      Math.random = realRandom239;
+    }
+    for (const [content, expected] of [
+      [JSON.stringify({ target: "田中 太郎", reason: "田中 太郎の発言が矛盾しているから" }), "multi_tanaka"],
+      [JSON.stringify({ target: "田中 太郎", reason: "田中 太郎と佐藤 花で迷ったが田中 太郎が怪しい" }), "multi_tanaka"],
+      [JSON.stringify({ target: "佐藤 花", reason: "発言が少なく情報が出ていないから" }), "multi_sato"],
+      [JSON.stringify({ target: "佐藤 花", reason: 42 }), "multi_sato"],
+    ]) {
+      global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+      assert(await groq.getVote(voter, multiTargets, state) === expected,
+        "#239 理由が投票先と矛盾しない票は採用する: " + content);
+    }
+    // 夜行動でも、理由が別人を名指しする応答は採用しない。
+    const realRandom239n = Math.random;
+    Math.random = () => 0;
+    try {
+      global.fetch = async () => Response.json({ choices: [{ message: {
+        content: JSON.stringify({ target: "乙238", reason: "甲238を調べたい" }) } }] });
+      assert(await groq.getNightAction(
+        nightState238.players[0],
+        nightState238.players.filter(p => p.id !== "seer238"),
+        nightState238) === "a238",
+        "#239 理由が別人の夜行動は採用しない");
+    } finally {
+      Math.random = realRandom239n;
+    }
+
     // #249: 途中切れの応答を確定した票・台詞として残さない。
     // 完全なJSONの後に途中切れの二つ目が続く応答は、先頭だけを採用せず
     // オフラインAIへ切り替える。提供側が上限到達（finish_reason length /
