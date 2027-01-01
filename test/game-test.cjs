@@ -406,6 +406,62 @@ async function testOnlineAi() {
     assert(await groq.getStatement(voter, state) === "メモ{未完のままです。",
       "#249 台詞の中の括弧だけでは途中切れとみなさない");
 
+    // #233: 整形式でも未知の行動種別は拒否する。依頼した形式は
+    // statement / target だけだが、action / type で別の行動を宣言した
+    // 応答は、その宣言を無視して票・台詞・夜行動に読み替えない。
+    // 依頼内容と一致する既知の種別だけは従来どおり採用する。
+    const realRandom233 = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const content of [
+        JSON.stringify({ action: "attack", target: "田中 太郎" }),
+        JSON.stringify({ type: "skip", target: "田中 太郎" }),
+        JSON.stringify({ action: "statement", target: "田中 太郎" }),
+        JSON.stringify({ action: 233, target: "田中 太郎" }),
+        JSON.stringify({ action: "vote", type: "attack", target: "田中 太郎" }),
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        assert(await groq.getVote(voter, multiTargets, state) === "multi_first",
+          "#233 未知・不一致の行動種別の票を採用しない: " + content);
+      }
+      for (const content of [
+        JSON.stringify({ action: "vote", statement: "投票のつもりの発言です。" }),
+        JSON.stringify({ type: "unknown233", statement: "未知種別の発言です。" }),
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        const unknownStatement = await groq.getStatement(voter, state);
+        assert(!unknownStatement.includes("つもりの発言") &&
+          !unknownStatement.includes("未知種別の発言") && unknownStatement.length > 0,
+          "#233 未知・不一致の行動種別の発言を採用しない: " + content);
+      }
+      // 夜行動でも、占い師が襲撃を宣言した応答を占い先に読み替えない。
+      global.fetch = async () => Response.json({ choices: [{ message: {
+        content: JSON.stringify({ action: "attack", target: "乙238" }) } }] });
+      assert(await groq.getNightAction(
+        nightState238.players[0],
+        nightState238.players.filter(p => p.id !== "seer238"),
+        nightState238) === "a238",
+        "#233 役職と不一致の夜行動種別を採用しない");
+    } finally {
+      Math.random = realRandom233;
+    }
+    // 依頼内容と一致する既知の種別は採用する。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ action: "vote", target: "佐藤 花" }) } }] });
+    assert(await groq.getVote(voter, multiTargets, state) === "multi_sato",
+      "#233 投票と一致する行動種別の票は採用する");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ type: "statement", statement: "種別が一致する発言です。" }) } }] });
+    assert(await groq.getStatement(voter, state) === "種別が一致する発言です。",
+      "#233 発言と一致する行動種別の発言は採用する");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ action: "divine", target: "乙238" }) } }] });
+    assert(await groq.getNightAction(
+      nightState238.players[0],
+      nightState238.players.filter(p => p.id !== "seer238"),
+      nightState238) === "b238",
+      "#233 能力と一致する夜行動種別は採用する");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;
