@@ -502,7 +502,10 @@ class MockAI {
       const healable = targets.filter(t => !state.healTargets || state.healTargets[t.id] !== state.day - 1);
       const claimants = publicInvestigatorClaimants(player, healable, state);
       if (claimants.length > 0) return this._pick(claimants).id;
-      return healable.length > 0 ? this._pick(healable).id : this._pick(targets).id;
+      // 治療可能な候補が残らない場合は行動なしにする (#401)。除外前の候補から
+      // 選ぶと前夜治療済みの相手への連続治療になり、対象が死亡してしまう。
+      // 連続護衛不可の騎士が候補を失った場合と同じ扱いにする。
+      return healable.length > 0 ? this._pick(healable).id : null;
     }
     if (ability === "steal" || ability === "haunt" || ability === "matchmake" || ability === "watchdog") {
       return this._pick(targets).id;
