@@ -1269,6 +1269,119 @@ async function runTests() {
     assert(logStable, "#331 公開ログの順序を入れ替えても公開黒報告への投票は変わらない");
   }
 
+  // #232: オフラインAIのテンプレートに未置換の変数を残さない。
+  // 全役職×日数×調査記録の組み合わせと、名前自体が変数表記のような場合を確認する。
+  {
+    const realSetTimeout232 = global.setTimeout;
+    global.setTimeout = (fn) => realSetTimeout232(fn, 0);
+    try {
+      const mock232 = new MockAI();
+      const placeholder232 = /\{(target|result|visitors)\}/;
+      const readingVariants232 = [
+        null,
+        { type: "divine", result: "werewolf" },
+        { type: "medium", result: "werewolf" },
+        { type: "sageDiv", result: "werewolf" },
+        { type: "investigate", result: "seer" },
+        { type: "paladinCheck", result: "werewolf" },
+        { type: "housekeep", visitors: ["b232", "c232"] },
+        { type: "housekeep", visitors: [] },
+      ];
+      let unreplaced232 = 0;
+      let checked232 = 0;
+      for (const role of Object.keys(ROLES)) {
+        for (const day of [1, 2, 3]) {
+          for (const variant of readingVariants232) {
+            for (let i = 0; i < 4; i++) {
+              const s = new GameState();
+              s.day = day;
+              const speaker = { id: "a232", name: "話者232", role, isAlive: true, style: "analytical", readings: {} };
+              if (variant && day > 1) {
+                speaker.readings = { b232: { ...variant, target: "b232", day: day - 1 } };
+              }
+              s.players = [speaker,
+                { id: "b232", name: "対象232", role: "villager", isAlive: true },
+                { id: "c232", name: "第三232", role: "werewolf", isAlive: true },
+                { id: "human", name: "人間232", role: "villager", isAlive: true, isHuman: true }];
+              const text = await mock232.getStatement(speaker, s);
+              checked232++;
+              if (placeholder232.test(text) || text.includes("undefined")) unreplaced232++;
+            }
+          }
+        }
+      }
+      assert(unreplaced232 === 0,
+        `#232 全役職の発言 ${checked232} 件に未置換の変数や undefined が残らない`);
+
+      // 名前自体が {target} のような変数表記でも、未置換の変数として残さない
+      const mkNamed232 = (role, targetName, reading) => {
+        const s = new GameState();
+        s.day = 3;
+        const speaker = { id: "a232", name: "話者232", role, isAlive: true, style: "analytical",
+          readings: reading ? { b232: { ...reading, target: "b232", day: 2 } } : {} };
+        s.players = [speaker,
+          { id: "b232", name: targetName, role: "villager", isAlive: true },
+          { id: "c232", name: "{visitors}", role: "werewolf", isAlive: true }];
+        return [s, speaker];
+      };
+      let namedOk232 = true;
+      let namedShown232 = false;
+      for (let i = 0; i < 30; i++) {
+        const [s, speaker] = mkNamed232("villager", "{target}", null);
+        const text = await mock232.getStatement(speaker, s);
+        if (placeholder232.test(text)) namedOk232 = false;
+        if (text.includes("｛target｝さん")) namedShown232 = true;
+      }
+      assert(namedOk232 && namedShown232,
+        "#232 対象の名前が変数表記でも未置換に見えず名前として表示される");
+
+      const [seerState232, seer232] = mkNamed232("seer", "{result}",
+        { type: "divine", result: "werewolf" });
+      const seerText232 = await mock232.getStatement(seer232, seerState232);
+      assert(!placeholder232.test(seerText232) && seerText232.includes("【人狼】"),
+        "#232 占い対象の名前が {result} でも結果が置換される");
+
+      const [keeperState232, keeper232] = mkNamed232("housekeeper", "対象232",
+        { type: "housekeep", visitors: ["c232"] });
+      const keeperText232 = await mock232.getStatement(keeper232, keeperState232);
+      assert(!placeholder232.test(keeperText232) && keeperText232.includes("｛visitors｝さん"),
+        "#232 訪問者の名前が {visitors} でも未置換に見えない");
+
+      // 反応では人間の名前を変数表記と誤認せず、引用文も書き換えない
+      const reactionState232 = new GameState();
+      reactionState232.day = 3;
+      const reactor232 = { id: "a232", name: "話者232", role: "villager", isAlive: true, style: "analytical" };
+      reactionState232.players = [reactor232,
+        { id: "human", name: "{target}", role: "villager", isAlive: true, isHuman: true },
+        { id: "c232", name: "第三232", role: "werewolf", isAlive: true }];
+      let reactionNameOk232 = true;
+      let reactionNameShown232 = false;
+      for (let i = 0; i < 40; i++) {
+        const text = await mock232.getReaction(reactor232, "今日は慎重にいきましょう", reactionState232);
+        if (placeholder232.test(text)) reactionNameOk232 = false;
+        if (text.includes("｛target｝さん")) reactionNameShown232 = true;
+      }
+      reactionNameOk232 &&= reactionNameShown232;
+      assert(reactionNameOk232,
+        "#232 反応で人間の名前が変数表記でも名前として表示される");
+
+      reactionState232.players[1].name = "人間232";
+      let quoteOk232 = true;
+      let quoted232 = 0;
+      for (let i = 0; i < 80; i++) {
+        const text = await mock232.getReaction(reactor232, "{target}が怪しいと思う", reactionState232);
+        if (text.includes("「")) {
+          quoted232++;
+          if (!text.includes("「{target}が怪しいと思う」")) quoteOk232 = false;
+        }
+      }
+      assert(quoted232 > 0 && quoteOk232,
+        "#232 反応の引用文中の変数表記を書き換えない");
+    } finally {
+      global.setTimeout = realSetTimeout232;
+    }
+  }
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
