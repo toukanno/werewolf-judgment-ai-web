@@ -76,7 +76,15 @@ const AI_PROVIDER_CONFIGS = {
 
 /** AIが答えた名前を候補の一人に対応させる。読み取れない答えは例外にし、呼び出し側で代わりのAIに選ばせる。 */
 function resolveTarget(targets, name) {
-  const matches = targets.filter(target => target.name === name);
+  const exact = targets.filter(target => target.name === name);
+  if (exact.length === 1) return exact[0].id;
+  // 全角空白と半角空白の差や前後の空白だけでは別人とみなさない (#245)。
+  // 正規化後に複数候補へ当たる場合は特定できないものとして扱う。
+  if (typeof name !== "string") throw new Error("[AI] 対象を特定できません");
+  const normalize = value => value.replace(/[\s\u3000]+/gu, " ").trim();
+  const normalized = normalize(name);
+  const matches = targets.filter(target =>
+    typeof target.name === "string" && normalize(target.name) === normalized);
   if (matches.length !== 1) throw new Error("[AI] 対象を特定できません");
   return matches[0].id;
 }
