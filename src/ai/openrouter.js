@@ -560,6 +560,15 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
       if (ability === "heal" && state?.healTargets?.[picked] === state.day - 1) {
         throw new Error("[AI] 連続治療になる対象を避ける");
       }
+      // 連続護衛不可の設定で前夜の護衛先を採用すると、エンジンが護衛を
+      // 無効化して騎士の夜行動が丸ごと無駄になるため採用しない。
+      // オフラインAIは護衛可能な候補だけから選び直し、残らなければ
+      // 行動なしを返す (#60 はエンジン候補とオフライン側のみで、
+      // オンライン側に同じ穴が残っていた)。
+      if (ability === "guard" && state?.rules?.allowConsecutiveGuard !== true
+          && picked != null && picked === state?.lastGuardTarget) {
+        throw new Error("[AI] 連続護衛になる対象を避ける");
+      }
       return picked;
     } catch {
       const mock = new MockAI();
