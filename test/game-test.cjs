@@ -1350,6 +1350,35 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== オンラインAIの使用済み祝福回避テスト ===");
+  {
+    // #409: エンジン候補とオフラインAIは祝福の使用済み（priestUsed）を
+    // 除外済みだが、オンラインAIが使用済みでも対象を返してそのまま
+    // 採用され、一度だけの能力が「行動あり」になる穴が残っていた。
+    // 採用せずオフラインAIに切り替え、使用済みなら行動なしにする。
+    const blessState = new GameState();
+    blessState.day = 2;
+    const priestOn = { id: "priest_on", name: "聖職者ON", role: "priest", isAlive: true };
+    const blessA = { id: "bless_a_on", name: "祝福甲ON", role: "villager", isAlive: true };
+    const blessB = { id: "bless_b_on", name: "祝福乙ON", role: "villager", isAlive: true };
+    blessState.players = [priestOn, blessA, blessB];
+    blessState.priestUsed = true;
+    const aiBless = new OpenRouterAI("dummy", "groq");
+    const realFetchBless = global.fetch;
+    try {
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "祝福甲ON" }) } }] });
+      assert(await aiBless.getNightAction(priestOn, [blessA, blessB], blessState) === null,
+        "オンラインAIが対象を返しても祝福が使用済みなら行動なしになる");
+      assert(await aiBless.getNightAction(priestOn, undefined, blessState) === null,
+        "候補未指定でも祝福が使用済みなら行動なしになる");
+      blessState.priestUsed = false;
+      assert(await aiBless.getNightAction(priestOn, [blessA, blessB], blessState) === "bless_a_on",
+        "祝福が未使用ならオンラインAIの選択を従来どおり採用する");
+    } finally {
+      global.fetch = realFetchBless;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {

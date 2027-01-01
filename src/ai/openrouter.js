@@ -577,6 +577,13 @@ JSON形式で応答してください: {"${responseField}": "..."}`;
           && state.getKnownWerewolves(player.id).some(ally => ally.id === picked)) {
         throw new Error("[AI] 人狼仲間への襲撃を避ける");
       }
+      // 祝福は一度だけ使える能力で、使用済み（priestUsed）の場合は
+      // 採用しない。オフラインAIは使用済みなら行動なしを返す
+      // （エンジン候補とオフライン側は使用済みを除外済みだが、
+      // オンライン側に同じ判定がなかった）。
+      if (ability === "bless" && state?.priestUsed) {
+        throw new Error("[AI] 使用済みの祝福を避ける");
+      }
       return picked;
     } catch {
       const mock = new MockAI();
