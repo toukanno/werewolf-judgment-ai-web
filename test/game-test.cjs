@@ -354,6 +354,58 @@ async function testOnlineAi() {
     assert(await groq.getVote(voter, multiTargets, state) === "multi_sato",
       "#240 候補一つの通常応答は採用する");
 
+    // #249: 途中切れの応答を確定した票・台詞として残さない。
+    // 完全なJSONの後に途中切れの二つ目が続く応答は、先頭だけを採用せず
+    // オフラインAIへ切り替える。提供側が上限到達（finish_reason length /
+    // stop_reason max_tokens）を知らせた場合も、解釈できる形でも採用しない。
+    const realRandom249 = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const content of [
+        '{"target":"田中 太郎"} {"target":"佐藤 花"',
+        '{"target":"田中 太郎"} {',
+      ]) {
+        global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+        assert(await groq.getVote(voter, multiTargets, state) === "multi_first",
+          "#249 途中切れが続く応答から票を作らない: " + content);
+      }
+      global.fetch = async () => Response.json({ choices: [{ message: {
+        content: '{"statement":"一つ目の発言です。"} {"statement":"二つ目の発言' } }] });
+      const truncatedStatement = await groq.getStatement(voter, state);
+      assert(truncatedStatement !== "一つ目の発言です。" && truncatedStatement.length > 0,
+        "#249 途中切れが続く発言を確定台詞にしない");
+      // 提供側の上限到達表示がある応答は、完全なJSONでも採用しない。
+      const reasonsBefore249 = reasons.length;
+      global.fetch = async () => Response.json({ choices: [{ finish_reason: "length", message: {
+        content: JSON.stringify({ target: "田中 太郎" }) } }] });
+      assert(await groq.getVote(voter, multiTargets, state) === "multi_first",
+        "#249 finish_reason length の票を採用しない");
+      assert(reasons.slice(reasonsBefore249).some(reason => reason.includes("途中で切れた")),
+        "#249 途中切れであることを失敗理由として知らせる");
+      global.fetch = async () => Response.json({ choices: [{ finish_reason: "length", message: {
+        content: JSON.stringify({ statement: "途中で切れた発言です。" }) } }] });
+      const lengthStatement = await groq.getStatement(voter, state);
+      assert(lengthStatement !== "途中で切れた発言です。" && lengthStatement.length > 0,
+        "#249 finish_reason length の発言を採用しない");
+      const anthropic249 = new OpenRouterAI("fixture", "anthropic");
+      global.fetch = async () => Response.json({ stop_reason: "max_tokens",
+        content: [{ type: "text", text: JSON.stringify({ statement: "上限で切れた発言です。" }) }] });
+      const maxTokensStatement = await anthropic249.getStatement(voter, state);
+      assert(maxTokensStatement !== "上限で切れた発言です。" && maxTokensStatement.length > 0,
+        "#249 stop_reason max_tokens の発言を採用しない");
+    } finally {
+      Math.random = realRandom249;
+    }
+    // 通常終了の応答と、台詞の中に閉じていない括弧があるだけの応答は採用する。
+    global.fetch = async () => Response.json({ choices: [{ finish_reason: "stop", message: {
+      content: JSON.stringify({ target: "佐藤 花" }) } }] });
+    assert(await groq.getVote(voter, multiTargets, state) === "multi_sato",
+      "#249 通常終了の票は採用する");
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ statement: "メモ{未完のままです。" }) } }] });
+    assert(await groq.getStatement(voter, state) === "メモ{未完のままです。",
+      "#249 台詞の中の括弧だけでは途中切れとみなさない");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;
