@@ -1256,6 +1256,37 @@ async function runTests() {
     }
   }
 
+  console.log("\n=== オンラインAIの連続治療回避テスト ===");
+  {
+    // #401 はオフラインAI側の修正で、オンラインAIが前夜治療済みの相手を
+    // 返してもそのまま採用され、連続治療で対象が死亡する穴が残っていた。
+    // 採用せずオフラインAIに選び直させ、治療可能な候補がなければ行動なし。
+    const healState2 = new GameState();
+    healState2.day = 3;
+    const doctorOn = { id: "doc_on", name: "医師ON", role: "doctor", isAlive: true };
+    const healA2 = { id: "heal_a2", name: "治療甲ON", role: "villager", isAlive: true };
+    const healB2 = { id: "heal_b2", name: "治療乙ON", role: "villager", isAlive: true };
+    healState2.players = [doctorOn, healA2, healB2];
+    const aiOn = new OpenRouterAI("dummy", "groq");
+    const realFetchOn = global.fetch;
+    try {
+      healState2.healTargets = { heal_a2: 2 };
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "治療甲ON" }) } }] });
+      assert(await aiOn.getNightAction(doctorOn, [healA2, healB2], healState2) === "heal_b2",
+        "オンラインAIが前夜治療済みを返したら治療可能な候補へ選び直す");
+      healState2.healTargets = { heal_a2: 2, heal_b2: 2 };
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "治療乙ON" }) } }] });
+      assert(await aiOn.getNightAction(doctorOn, [healA2, healB2], healState2) === null,
+        "オンラインAIが前夜治療済みを返し他に候補がなければ行動なしになる");
+      healState2.healTargets = {};
+      global.fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({ target: "治療甲ON" }) } }] });
+      assert(await aiOn.getNightAction(doctorOn, [healA2, healB2], healState2) === "heal_a2",
+        "前夜の治療記録がなければオンラインAIの選択を従来どおり採用する");
+    } finally {
+      global.fetch = realFetchOn;
+    }
+  }
+
   console.log("\n=== 治療・祝福・告知テスト ===");
 
   const mkState = () => {
