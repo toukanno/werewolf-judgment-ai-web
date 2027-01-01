@@ -183,6 +183,29 @@ async function testOnlineAi() {
     assert(await groq.getStatement(voter, state) === "根拠は発言の矛盾です。投票先を絞りましょう。",
       "#347 短く根拠のある台詞はそのまま使われる");
 
+    // #236: JSONの前後にコードフェンスや短い前置きがあっても、
+    // 中身が許可形式（statement/target）なら解釈する。
+    for (const content of [
+      "```json\n" + JSON.stringify({ statement: "フェンス付きの発言です。" }) + "\n```",
+      "了解しました。\n" + JSON.stringify({ statement: "前置き付きの発言です。" }),
+      JSON.stringify({ statement: "後置き付きの発言です。" }) + "\n以上です。",
+    ]) {
+      global.fetch = async () => Response.json({ choices: [{ message: { content } }] });
+      const expected = JSON.parse(content.match(/\{[^}]*\}/)[0]).statement;
+      assert(await groq.getStatement(voter, state) === expected,
+        "#236 囲い付きJSONの発言を解釈する: " + content.slice(0, 20));
+    }
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: "```json\n" + JSON.stringify({ target: targets[0].name }) + "\n```" } }] });
+    assert(await groq.getVote(voter, targets, state) === targets[0].id,
+      "#236 フェンス付きJSONの投票先を解釈する");
+    // 壊れたJSONや対象外の形式は従来どおり採用しない（オフラインへ切り替え）。
+    global.fetch = async () => Response.json({ choices: [{ message: {
+      content: "```json\n{statement: 壊れたJSON}\n```" } }] });
+    const fallback236 = await groq.getStatement(voter, state);
+    assert(typeof fallback236 === "string" && fallback236.length > 0 &&
+      !fallback236.includes("壊れたJSON"), "#236 壊れたJSONは採用しない");
+
     // #346: 終盤では生存者数と照合すべき根拠を全員同じ形で渡す
     const endgameState = new GameState();
     endgameState.day = 4;

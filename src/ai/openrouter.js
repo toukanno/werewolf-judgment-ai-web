@@ -82,9 +82,37 @@ function resolveTarget(targets, name) {
 }
 
 // JSON.parse の例外には返答の一部が含まれるので、本文をログや例外に残さない。
+// コードフェンスや短い前置き・後置きで囲まれていても、中身がJSONオブジェクトなら
+// 解釈する (#236)。壊れたJSONやオブジェクトでないものは従来どおり不採用。
 function parseReply(raw) {
   if (typeof raw !== "string") return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  const tryParse = text => {
+    try {
+      const value = JSON.parse(text);
+      return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+    } catch { return null; }
+  };
+  const direct = tryParse(raw.trim());
+  if (direct) return direct;
+  // 最初の { から、文字列内の括弧を数えずに釣り合う } までを候補にする。
+  for (let start = raw.indexOf("{"); start !== -1; start = raw.indexOf("{", start + 1)) {
+    let depth = 0, inString = false, escaped = false;
+    for (let i = start; i < raw.length; i++) {
+      const ch = raw[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) {
+        const parsed = tryParse(raw.slice(start, i + 1));
+        if (parsed) return parsed;
+        break;
+      }
+    }
+  }
+  return null;
 }
 
 // 同じ能力でも判定の権限は役職によって異なる（例: 賢狼と通常の人狼）。
