@@ -1116,6 +1116,85 @@ async function runTests() {
     }
   }
 
+  // #331: 最終日に観測情報の順序を入れ替えても判断が変わらないことを測る。
+  // 本人の調査記録の登録順、投票候補の並び、公開ログの順序を入れ替えた
+  // 固定入力で、オンラインAIへ渡す調査結果の提示とオフラインAIの投票先が
+  // 同じになることを確認する（提示順は調査した夜の順にそろえる）。
+  {
+    const readings331 = {
+      white331: { type: "divine", target: "white331", result: "village", day: 1 },
+      wolf331: { type: "divine", target: "wolf331", result: "werewolf", day: 2 },
+      gray331: { type: "divine", target: "gray331", result: "village", day: 3 },
+    };
+    const mkFinalDay = (order) => {
+      const s = new GameState();
+      s.day = 4;
+      s.players = [
+        { id: "seer331", name: "占い手331", role: "seer", isAlive: true,
+          readings: Object.fromEntries(order.map(id => [id, readings331[id]])) },
+        { id: "white331", name: "白331", role: "villager", isAlive: true },
+        { id: "wolf331", name: "狼331", role: "werewolf", isAlive: true },
+        { id: "gray331", name: "灰331", role: "villager", isAlive: true },
+      ];
+      return s;
+    };
+    const orders331 = [
+      ["white331", "wolf331", "gray331"],
+      ["gray331", "wolf331", "white331"],
+      ["wolf331", "gray331", "white331"],
+    ];
+    const provider331 = new OpenRouterAI("fixture", "openai");
+    const reportLines = orders331.map(order => {
+      const s = mkFinalDay(order);
+      return provider331._buildPrompt(s.players[0], s, "投票")
+        .split("\n").find(line => line.startsWith("占い結果:"));
+    });
+    assert(reportLines.every(line => line === reportLines[0]) &&
+      reportLines[0].indexOf("1日目の夜") < reportLines[0].indexOf("2日目の夜") &&
+      reportLines[0].indexOf("2日目の夜") < reportLines[0].indexOf("3日目の夜"),
+      "#331 調査記録の登録順を入れ替えても提示は夜の順で同じになる");
+
+    const mock331 = new MockAI();
+    let voteStable = true;
+    for (const order of orders331) {
+      const s = mkFinalDay(order);
+      const targets = s.players.slice(1);
+      const permutations = [
+        targets, [targets[2], targets[1], targets[0]],
+        [targets[1], targets[2], targets[0]], [targets[2], targets[0], targets[1]],
+      ];
+      for (const perm of permutations) {
+        voteStable &&= await mock331.getVote(s.players[0], perm, s) === "wolf331";
+      }
+    }
+    assert(voteStable, "#331 最終日に候補と記録の順序を入れ替えても黒判定へ投票する");
+
+    // 公開ログの順序を入れ替えても、対抗のない公開黒報告への投票は変わらない
+    const mkLogState = (swap) => {
+      const s = new GameState();
+      s.day = 4;
+      s.players = [
+        { id: "voter331", name: "投票者331", role: "villager", isAlive: true },
+        { id: "seer331b", name: "占い乙331", role: "seer", isAlive: true },
+        { id: "wolf331b", name: "狼乙331", role: "werewolf", isAlive: true },
+        { id: "gray331b", name: "灰乙331", role: "villager", isAlive: true },
+      ];
+      const statements = [
+        { type: "statement", sender: "seer331b",
+          content: "【占い師CO】狼乙331さんは【人狼】でした！" },
+        { type: "statement", sender: "gray331b", content: "最終日ですね。慎重にいきましょう。" },
+      ];
+      for (const st of swap ? [...statements].reverse() : statements) s.recordStatement(st);
+      return s;
+    };
+    let logStable = true;
+    for (const swap of [false, true]) {
+      const s = mkLogState(swap);
+      logStable &&= await mock331.getVote(s.players[0], s.players.slice(1), s) === "wolf331b";
+    }
+    assert(logStable, "#331 公開ログの順序を入れ替えても公開黒報告への投票は変わらない");
+  }
+
   // 結果
   console.log(`\n=== 結果: ${passed} passed, ${failed} failed ===`);
   process.exit(failed > 0 ? 1 : 0);
